@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { getDailyPage, saveDailyPage } from '@/db/dailyPages'
 import { addDays } from '@/lib/date'
 import type { Kpt } from '@/db/types'
@@ -7,11 +7,19 @@ import { KptSection } from './KptSection'
 import { MoodScoreInput } from './MoodScoreInput'
 
 const EMPTY_KPT: Kpt = { keep: [], problem: [], try: [] }
+const AUTOSAVE_DELAY_MS = 600
 
 interface DailyPageProps {
   date: string
   onChangeDate: (date: string) => void
   onOpenMonthly: () => void
+}
+
+interface PendingSave {
+  date: string
+  highlight: string
+  kpt: Kpt
+  moodScore: number | undefined
 }
 
 function filterKpt(kpt: Kpt): Kpt {
@@ -28,7 +36,28 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
   const [kpt, setKpt] = useState<Kpt>(EMPTY_KPT)
   const [moodScore, setMoodScore] = useState<number | undefined>(undefined)
   const [kptOpen, setKptOpen] = useState(false)
-  const [justSaved, setJustSaved] = useState(false)
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'pending' | 'saved'>('idle')
+
+  // Skips the autosave effect's very first run right after a fetch populates
+  // state, so loading a day's existing content doesn't immediately re-save it.
+  const skipNextSaveRef = useRef(true)
+  const pendingSaveRef = useRef<PendingSave | null>(null)
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  function flush() {
+    if (timerRef.current !== null) {
+      clearTimeout(timerRef.current)
+      timerRef.current = null
+    }
+    const pending = pendingSaveRef.current
+    if (pending === null) return
+    pendingSaveRef.current = null
+    void saveDailyPage(pending.date, {
+      highlight: pending.highlight,
+      kpt: filterKpt(pending.kpt),
+      moodScore: pending.moodScore,
+    }).then(() => setSaveStatus('saved'))
+  }
 
   // A one-shot fetch per date, not a live subscription: this page is the only
   // writer of its own row, so there is nothing external to react to. Reacting
@@ -38,7 +67,8 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
   useEffect(() => {
     let cancelled = false
     setLoaded(false)
-    setJustSaved(false)
+    setSaveStatus('idle')
+    skipNextSaveRef.current = true
     void getDailyPage(date).then((existing) => {
       if (cancelled) return
       setHighlight(existing?.highlight ?? '')
@@ -48,16 +78,22 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
     })
     return () => {
       cancelled = true
+      // Leaving this date (navigation or unmount): don't wait out the debounce.
+      flush()
     }
   }, [date])
 
-  const canSave = highlight.trim() !== ''
-
-  async function handleSave() {
-    if (!canSave) return
-    await saveDailyPage(date, { highlight, kpt: filterKpt(kpt), moodScore })
-    setJustSaved(true)
-  }
+  useEffect(() => {
+    if (!loaded) return
+    if (skipNextSaveRef.current) {
+      skipNextSaveRef.current = false
+      return
+    }
+    pendingSaveRef.current = { date, highlight, kpt, moodScore }
+    setSaveStatus('pending')
+    if (timerRef.current !== null) clearTimeout(timerRef.current)
+    timerRef.current = setTimeout(flush, AUTOSAVE_DELAY_MS)
+  }, [date, highlight, kpt, moodScore, loaded])
 
   if (!loaded) {
     return <p className="p-4 text-sm text-neutral-500">読み込み中...</p>
@@ -79,13 +115,7 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
         月次ページへ
       </button>
 
-      <HighlightInput
-        value={highlight}
-        onChange={(v) => {
-          setHighlight(v)
-          setJustSaved(false)
-        }}
-      />
+      <HighlightInput value={highlight} onChange={setHighlight} />
 
       <div>
         <button
@@ -97,33 +127,16 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
         </button>
         {kptOpen && (
           <div className="mt-3">
-            <KptSection
-              value={kpt}
-              onChange={(v) => {
-                setKpt(v)
-                setJustSaved(false)
-              }}
-            />
+            <KptSection value={kpt} onChange={setKpt} />
           </div>
         )}
       </div>
 
-      <MoodScoreInput
-        value={moodScore}
-        onChange={(v) => {
-          setMoodScore(v)
-          setJustSaved(false)
-        }}
-      />
+      <MoodScoreInput value={moodScore} onChange={setMoodScore} />
 
-      <button
-        type="button"
-        onClick={() => void handleSave()}
-        disabled={!canSave}
-        className="w-full rounded bg-neutral-900 py-2 text-white disabled:opacity-40 dark:bg-white dark:text-neutral-900"
-      >
-        {justSaved ? '保存しました ✓' : '保存する'}
-      </button>
+      <p aria-live="polite" className="text-center text-xs text-neutral-400">
+        {saveStatus === 'pending' ? '保存中…' : saveStatus === 'saved' ? '保存済み' : ' '}
+      </p>
     </div>
   )
 }
