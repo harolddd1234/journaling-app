@@ -1,0 +1,30 @@
+import { useLiveQuery } from 'dexie-react-hooks'
+import { getRecentDailyPages } from '@/db/dailyPages'
+import { addDays, todayStr } from '@/lib/date'
+
+const DAYS = 7
+
+export function WeeklyDots() {
+  const recentPages = useLiveQuery(() => getRecentDailyPages(DAYS), [])
+  const recordedDates = new Set((recentPages ?? []).map((p) => p.date))
+
+  const today = todayStr()
+  const dates = Array.from({ length: DAYS }, (_, i) => addDays(today, -(DAYS - 1 - i)))
+
+  return (
+    <div className="flex items-center gap-2" aria-label="今週の記録状況">
+      {dates.map((date) => {
+        const recorded = recordedDates.has(date)
+        return (
+          <span
+            key={date}
+            title={date}
+            className={`h-3 w-3 rounded-full ${
+              recorded ? 'bg-emerald-500' : 'bg-neutral-300 dark:bg-neutral-700'
+            }`}
+          />
+        )
+      })}
+    </div>
+  )
+}
