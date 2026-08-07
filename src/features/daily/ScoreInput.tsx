@@ -1,14 +1,15 @@
-interface MoodScoreInputProps {
+interface ScoreInputProps {
+  label: string
   value: number | undefined
   onChange: (value: number | undefined) => void
 }
 
 const SCORES = Array.from({ length: 5 }, (_, i) => i + 1)
 
-export function MoodScoreInput({ value, onChange }: MoodScoreInputProps) {
+export function ScoreInput({ label, value, onChange }: ScoreInputProps) {
   return (
     <div className="space-y-1">
-      <h2 className="text-sm font-medium text-neutral-500">気分（任意、1-5）</h2>
+      <h3 className="text-sm font-medium text-neutral-500">{label}</h3>
       <div className="flex flex-wrap gap-1">
         {SCORES.map((score) => (
           <button

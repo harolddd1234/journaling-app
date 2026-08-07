@@ -41,12 +41,7 @@ export function MonthlyPage({ monthId, onChangeMonth, onOpenSettings, onOpenDail
         </button>
       </header>
 
-      <div className="flex items-center justify-between">
-        <WeeklyDots />
-        <button type="button" onClick={onOpenSettings} className="text-xs text-neutral-400 underline">
-          習慣設定
-        </button>
-      </div>
+      <WeeklyDots />
 
       <button
         type="button"
@@ -57,7 +52,12 @@ export function MonthlyPage({ monthId, onChangeMonth, onOpenSettings, onOpenDail
       </button>
 
       <GoalsList monthId={monthId} monthlyPage={monthlyPage} />
-      <HabitTrackerGrid monthId={monthId} habits={habits} habitResults={habitResults} />
+      <HabitTrackerGrid
+        monthId={monthId}
+        habits={habits}
+        habitResults={habitResults}
+        onOpenSettings={onOpenSettings}
+      />
       <ImprovementMetrics monthId={monthId} monthlyPage={monthlyPage} />
     </div>
   )

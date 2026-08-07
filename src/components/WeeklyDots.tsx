@@ -6,7 +6,12 @@ const DAYS = 7
 
 export function WeeklyDots() {
   const recentPages = useLiveQuery(() => getRecentDailyPages(DAYS), [])
-  const recordedDates = new Set((recentPages ?? []).map((p) => p.date))
+  // Filtered on highlight, not just record existence: a day can have a saved
+  // row from mood/health fields alone, which must not count as "recorded"
+  // here (mirrors getLastHighlightDate's rule).
+  const recordedDates = new Set(
+    (recentPages ?? []).filter((p) => p.highlight.trim() !== '').map((p) => p.date),
+  )
 
   const today = todayStr()
   const dates = Array.from({ length: DAYS }, (_, i) => addDays(today, -(DAYS - 1 - i)))

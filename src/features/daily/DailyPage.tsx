@@ -1,12 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 import { getDailyPage, saveDailyPage } from '@/db/dailyPages'
 import { addDays } from '@/lib/date'
-import type { Kpt } from '@/db/types'
+import type { HealthLog, Kpt } from '@/db/types'
 import { HighlightInput } from './HighlightInput'
 import { KptSection } from './KptSection'
-import { MoodScoreInput } from './MoodScoreInput'
+import { HealthLogSection } from './HealthLogSection'
 
 const EMPTY_KPT: Kpt = { keep: [], problem: [], try: [] }
+const EMPTY_HEALTH_LOG: HealthLog = {
+  moodScore: undefined,
+  sleepQuality: undefined,
+  morningCondition: undefined,
+  motivation: undefined,
+  bedTime: undefined,
+  wakeTime: undefined,
+}
 const AUTOSAVE_DELAY_MS = 600
 
 interface DailyPageProps {
@@ -19,7 +27,21 @@ interface PendingSave {
   date: string
   highlight: string
   kpt: Kpt
-  moodScore: number | undefined
+  healthLog: HealthLog
+}
+
+// Per-field fallback to yesterday's value, so today only inherits fields the
+// user hasn't already set for today; highlight/KPT are deliberately excluded
+// since they're the record-completion signal and must never be prefilled.
+function withPrevFallback(today: Partial<HealthLog> | undefined, prev: Partial<HealthLog> | undefined): HealthLog {
+  return {
+    moodScore: today?.moodScore ?? prev?.moodScore,
+    sleepQuality: today?.sleepQuality ?? prev?.sleepQuality,
+    morningCondition: today?.morningCondition ?? prev?.morningCondition,
+    motivation: today?.motivation ?? prev?.motivation,
+    bedTime: today?.bedTime ?? prev?.bedTime,
+    wakeTime: today?.wakeTime ?? prev?.wakeTime,
+  }
 }
 
 function filterKpt(kpt: Kpt): Kpt {
@@ -34,8 +56,9 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
   const [loaded, setLoaded] = useState(false)
   const [highlight, setHighlight] = useState('')
   const [kpt, setKpt] = useState<Kpt>(EMPTY_KPT)
-  const [moodScore, setMoodScore] = useState<number | undefined>(undefined)
+  const [healthLog, setHealthLog] = useState<HealthLog>(EMPTY_HEALTH_LOG)
   const [kptOpen, setKptOpen] = useState(false)
+  const [healthLogOpen, setHealthLogOpen] = useState(false)
   const [saveStatus, setSaveStatus] = useState<'idle' | 'pending' | 'saved'>('idle')
 
   // Skips the autosave effect's very first run right after a fetch populates
@@ -55,7 +78,12 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
     void saveDailyPage(pending.date, {
       highlight: pending.highlight,
       kpt: filterKpt(pending.kpt),
-      moodScore: pending.moodScore,
+      moodScore: pending.healthLog.moodScore,
+      sleepQuality: pending.healthLog.sleepQuality,
+      morningCondition: pending.healthLog.morningCondition,
+      motivation: pending.healthLog.motivation,
+      bedTime: pending.healthLog.bedTime,
+      wakeTime: pending.healthLog.wakeTime,
     }).then(() => setSaveStatus('saved'))
   }
 
@@ -69,11 +97,11 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
     setLoaded(false)
     setSaveStatus('idle')
     skipNextSaveRef.current = true
-    void getDailyPage(date).then((existing) => {
+    void Promise.all([getDailyPage(date), getDailyPage(addDays(date, -1))]).then(([existing, prev]) => {
       if (cancelled) return
       setHighlight(existing?.highlight ?? '')
       setKpt(existing?.kpt ?? EMPTY_KPT)
-      setMoodScore(existing?.moodScore)
+      setHealthLog(withPrevFallback(existing, prev))
       setLoaded(true)
     })
     return () => {
@@ -89,11 +117,11 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
       skipNextSaveRef.current = false
       return
     }
-    pendingSaveRef.current = { date, highlight, kpt, moodScore }
+    pendingSaveRef.current = { date, highlight, kpt, healthLog }
     setSaveStatus('pending')
     if (timerRef.current !== null) clearTimeout(timerRef.current)
     timerRef.current = setTimeout(flush, AUTOSAVE_DELAY_MS)
-  }, [date, highlight, kpt, moodScore, loaded])
+  }, [date, highlight, kpt, healthLog, loaded])
 
   if (!loaded) {
     return <p className="p-4 text-sm text-neutral-500">読み込み中...</p>
@@ -132,7 +160,20 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
         )}
       </div>
 
-      <MoodScoreInput value={moodScore} onChange={setMoodScore} />
+      <div>
+        <button
+          type="button"
+          onClick={() => setHealthLogOpen((open) => !open)}
+          className="text-sm text-neutral-500 underline"
+        >
+          {healthLogOpen ? '− 体調ログを閉じる' : '＋ 体調ログを書く（任意）'}
+        </button>
+        {healthLogOpen && (
+          <div className="mt-3">
+            <HealthLogSection value={healthLog} onChange={setHealthLog} />
+          </div>
+        )}
+      </div>
 
       <p aria-live="polite" className="text-center text-xs text-neutral-400">
         {saveStatus === 'pending' ? '保存中…' : saveStatus === 'saved' ? '保存済み' : ' '}

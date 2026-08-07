@@ -33,11 +33,25 @@ export interface Kpt {
   try: string[]
 }
 
+export interface HealthLog {
+  moodScore: number | undefined
+  sleepQuality: number | undefined
+  morningCondition: number | undefined
+  motivation: number | undefined
+  bedTime: string | undefined
+  wakeTime: string | undefined
+}
+
 export interface DailyPageRecord {
   date: string
   highlight: string
   kpt: Kpt
   moodScore?: number
+  sleepQuality?: number
+  morningCondition?: number
+  motivation?: number
+  bedTime?: string
+  wakeTime?: string
   updatedAt: string
 }
 

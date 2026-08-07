@@ -8,7 +8,16 @@ export async function getDailyPage(date: string): Promise<DailyPageRecord | unde
 
 export async function saveDailyPage(
   date: string,
-  data: { highlight: string; kpt?: Kpt; moodScore?: number },
+  data: {
+    highlight: string
+    kpt?: Kpt
+    moodScore?: number
+    sleepQuality?: number
+    morningCondition?: number
+    motivation?: number
+    bedTime?: string
+    wakeTime?: string
+  },
 ): Promise<void> {
   const highlight = data.highlight.trim()
   const kpt = data.kpt ?? { keep: [], problem: [], try: [] }
@@ -17,7 +26,12 @@ export async function saveDailyPage(
     kpt.keep.length === 0 &&
     kpt.problem.length === 0 &&
     kpt.try.length === 0 &&
-    data.moodScore === undefined
+    data.moodScore === undefined &&
+    data.sleepQuality === undefined &&
+    data.morningCondition === undefined &&
+    data.motivation === undefined &&
+    data.bedTime === undefined &&
+    data.wakeTime === undefined
 
   if (isEmpty) {
     await db.dailyPages.delete(date)
@@ -29,6 +43,11 @@ export async function saveDailyPage(
     highlight,
     kpt,
     moodScore: data.moodScore,
+    sleepQuality: data.sleepQuality,
+    morningCondition: data.morningCondition,
+    motivation: data.motivation,
+    bedTime: data.bedTime,
+    wakeTime: data.wakeTime,
     updatedAt: new Date().toISOString(),
   }
   await db.dailyPages.put(record)
