@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { getDailyPage, saveDailyPage } from '@/db/dailyPages'
 import { addDays } from '@/lib/date'
-import type { HealthLog, Kpt } from '@/db/types'
+import type { DailyPageRecord, HealthLog, Kpt } from '@/db/types'
 import { HighlightInput } from './HighlightInput'
 import { KptSection } from './KptSection'
 import { HealthLogSection } from './HealthLogSection'
@@ -30,15 +30,18 @@ interface PendingSave {
   healthLog: HealthLog
 }
 
-// Per-field fallback to yesterday's value, so today only inherits fields the
-// user hasn't already set for today; highlight/KPT are deliberately excluded
+// Time fields still inherit yesterday's value directly into today's editable
+// state (prefilled and savable as-is). Score fields deliberately do NOT: a
+// score is only ever set by the user tapping a button (see ScoreInput's
+// prevValue hint), so an untouched score must stay undefined here rather than
+// silently becoming today's saved value. highlight/KPT are excluded entirely
 // since they're the record-completion signal and must never be prefilled.
-function withPrevFallback(today: Partial<HealthLog> | undefined, prev: Partial<HealthLog> | undefined): HealthLog {
+function withPrevFallback(today: DailyPageRecord | undefined, prev: DailyPageRecord | undefined): HealthLog {
   return {
-    moodScore: today?.moodScore ?? prev?.moodScore,
-    sleepQuality: today?.sleepQuality ?? prev?.sleepQuality,
-    morningCondition: today?.morningCondition ?? prev?.morningCondition,
-    motivation: today?.motivation ?? prev?.motivation,
+    moodScore: today?.moodScore,
+    sleepQuality: today?.sleepQuality,
+    morningCondition: today?.morningCondition,
+    motivation: today?.motivation,
     bedTime: today?.bedTime ?? prev?.bedTime,
     wakeTime: today?.wakeTime ?? prev?.wakeTime,
   }
@@ -57,6 +60,7 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
   const [highlight, setHighlight] = useState('')
   const [kpt, setKpt] = useState<Kpt>(EMPTY_KPT)
   const [healthLog, setHealthLog] = useState<HealthLog>(EMPTY_HEALTH_LOG)
+  const [prevHealthLog, setPrevHealthLog] = useState<DailyPageRecord | undefined>(undefined)
   const [kptOpen, setKptOpen] = useState(false)
   const [healthLogOpen, setHealthLogOpen] = useState(false)
   const [saveStatus, setSaveStatus] = useState<'idle' | 'pending' | 'saved'>('idle')
@@ -102,6 +106,7 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
       setHighlight(existing?.highlight ?? '')
       setKpt(existing?.kpt ?? EMPTY_KPT)
       setHealthLog(withPrevFallback(existing, prev))
+      setPrevHealthLog(prev)
       setLoaded(true)
     })
     return () => {
@@ -170,7 +175,7 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
         </button>
         {healthLogOpen && (
           <div className="mt-3">
-            <HealthLogSection value={healthLog} onChange={setHealthLog} />
+            <HealthLogSection value={healthLog} prevValue={prevHealthLog} onChange={setHealthLog} />
           </div>
         )}
       </div>

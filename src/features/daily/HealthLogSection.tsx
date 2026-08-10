@@ -3,10 +3,12 @@ import { ScoreInput } from './ScoreInput'
 
 interface HealthLogSectionProps {
   value: HealthLog
+  // Yesterday's scores, shown only as an unselected hint (see ScoreInput).
+  prevValue?: Partial<HealthLog>
   onChange: (value: HealthLog) => void
 }
 
-export function HealthLogSection({ value, onChange }: HealthLogSectionProps) {
+export function HealthLogSection({ value, prevValue, onChange }: HealthLogSectionProps) {
   function patch(partial: Partial<HealthLog>) {
     onChange({ ...value, ...partial })
   }
@@ -40,14 +42,30 @@ export function HealthLogSection({ value, onChange }: HealthLogSectionProps) {
         </div>
       </div>
 
-      <ScoreInput label="睡眠の質" value={value.sleepQuality} onChange={(v) => patch({ sleepQuality: v })} />
+      <ScoreInput
+        label="睡眠の質"
+        value={value.sleepQuality}
+        prevValue={prevValue?.sleepQuality}
+        onChange={(v) => patch({ sleepQuality: v })}
+      />
       <ScoreInput
         label="起床時の体調"
         value={value.morningCondition}
+        prevValue={prevValue?.morningCondition}
         onChange={(v) => patch({ morningCondition: v })}
       />
-      <ScoreInput label="やる気・意欲" value={value.motivation} onChange={(v) => patch({ motivation: v })} />
-      <ScoreInput label="1日の満足度" value={value.moodScore} onChange={(v) => patch({ moodScore: v })} />
+      <ScoreInput
+        label="やる気・意欲"
+        value={value.motivation}
+        prevValue={prevValue?.motivation}
+        onChange={(v) => patch({ motivation: v })}
+      />
+      <ScoreInput
+        label="1日の満足度"
+        value={value.moodScore}
+        prevValue={prevValue?.moodScore}
+        onChange={(v) => patch({ moodScore: v })}
+      />
     </div>
   )
 }
