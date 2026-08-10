@@ -92,7 +92,7 @@ function HabitSlot({ habit }: { habit: HabitRecord }) {
               setAttackCriteria(e.target.value)
               void updateHabit(habit.habitId, { attackCriteria: e.target.value })
             }}
-            placeholder="攻め目標（例: 週5回運動する）"
+            placeholder="攻め目標（例: 30分運動する）"
             className="w-full rounded border border-neutral-300 px-2 py-1 text-sm dark:border-neutral-700 dark:bg-neutral-900"
           />
           <input
@@ -102,7 +102,7 @@ function HabitSlot({ habit }: { habit: HabitRecord }) {
               setDefenseCriteria(e.target.value)
               void updateHabit(habit.habitId, { defenseCriteria: e.target.value })
             }}
-            placeholder="守り目標（例: 週2回は運動する）"
+            placeholder="守り目標（例: 5分だけでも体を動かす）"
             className="w-full rounded border border-neutral-300 px-2 py-1 text-sm dark:border-neutral-700 dark:bg-neutral-900"
           />
         </div>
