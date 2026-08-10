@@ -1,6 +1,6 @@
 import { db } from './schema'
 import { addDays, calendarDayDiff, todayStr } from '@/lib/date'
-import type { DailyPageRecord, Kpt } from './types'
+import type { DailyPageRecord } from './types'
 
 export async function getDailyPage(date: string): Promise<DailyPageRecord | undefined> {
   return db.dailyPages.get(date)
@@ -10,7 +10,8 @@ export async function saveDailyPage(
   date: string,
   data: {
     highlight: string
-    kpt?: Kpt
+    gratitudeNotes?: string[]
+    storyNote?: string
     moodScore?: number
     sleepQuality?: number
     morningCondition?: number
@@ -20,12 +21,12 @@ export async function saveDailyPage(
   },
 ): Promise<void> {
   const highlight = data.highlight.trim()
-  const kpt = data.kpt ?? { keep: [], problem: [], try: [] }
+  const gratitudeNotes = data.gratitudeNotes ?? []
+  const storyNote = (data.storyNote ?? '').trim()
   const isEmpty =
     highlight === '' &&
-    kpt.keep.length === 0 &&
-    kpt.problem.length === 0 &&
-    kpt.try.length === 0 &&
+    gratitudeNotes.length === 0 &&
+    storyNote === '' &&
     data.moodScore === undefined &&
     data.sleepQuality === undefined &&
     data.morningCondition === undefined &&
@@ -41,7 +42,8 @@ export async function saveDailyPage(
   const record: DailyPageRecord = {
     date,
     highlight,
-    kpt,
+    gratitudeNotes,
+    storyNote,
     moodScore: data.moodScore,
     sleepQuality: data.sleepQuality,
     morningCondition: data.morningCondition,
@@ -60,8 +62,8 @@ export async function getRecentDailyPages(days: number): Promise<DailyPageRecord
 
 export async function getLastHighlightDate(): Promise<string | null> {
   // Filtered on highlight, not just record existence: a day can now have a
-  // saved row from KPT/mood alone (autosave), which must not count as "wrote
-  // a highlight" for the soft-reminder streak calculation.
+  // saved row from gratitude/story/mood alone (autosave), which must not
+  // count as "wrote a highlight" for the soft-reminder streak calculation.
   const last = await db.dailyPages
     .orderBy('date')
     .reverse()

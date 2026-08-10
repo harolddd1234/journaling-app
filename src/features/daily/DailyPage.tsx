@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { getDailyPage, saveDailyPage } from '@/db/dailyPages'
 import { addDays } from '@/lib/date'
-import type { DailyPageRecord, HealthLog, Kpt } from '@/db/types'
+import type { DailyPageRecord, HealthLog } from '@/db/types'
 import { HighlightInput } from './HighlightInput'
-import { KptSection } from './KptSection'
+import { GratitudeSection } from './GratitudeSection'
+import { StorySection } from './StorySection'
 import { HealthLogSection } from './HealthLogSection'
 
-const EMPTY_KPT: Kpt = { keep: [], problem: [], try: [] }
 const EMPTY_HEALTH_LOG: HealthLog = {
   moodScore: undefined,
   sleepQuality: undefined,
@@ -26,7 +26,8 @@ interface DailyPageProps {
 interface PendingSave {
   date: string
   highlight: string
-  kpt: Kpt
+  gratitudeNotes: string[]
+  storyNote: string
   healthLog: HealthLog
 }
 
@@ -34,8 +35,8 @@ interface PendingSave {
 // state (prefilled and savable as-is). Score fields deliberately do NOT: a
 // score is only ever set by the user tapping a button (see ScoreInput's
 // prevValue hint), so an untouched score must stay undefined here rather than
-// silently becoming today's saved value. highlight/KPT are excluded entirely
-// since they're the record-completion signal and must never be prefilled.
+// silently becoming today's saved value. highlight is excluded entirely
+// since it's the record-completion signal and must never be prefilled.
 function withPrevFallback(today: DailyPageRecord | undefined, prev: DailyPageRecord | undefined): HealthLog {
   return {
     moodScore: today?.moodScore,
@@ -47,21 +48,19 @@ function withPrevFallback(today: DailyPageRecord | undefined, prev: DailyPageRec
   }
 }
 
-function filterKpt(kpt: Kpt): Kpt {
-  return {
-    keep: kpt.keep.map((s) => s.trim()).filter((s) => s !== ''),
-    problem: kpt.problem.map((s) => s.trim()).filter((s) => s !== ''),
-    try: kpt.try.map((s) => s.trim()).filter((s) => s !== ''),
-  }
+function filterGratitude(notes: string[]): string[] {
+  return notes.map((s) => s.trim()).filter((s) => s !== '')
 }
 
 export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps) {
   const [loaded, setLoaded] = useState(false)
   const [highlight, setHighlight] = useState('')
-  const [kpt, setKpt] = useState<Kpt>(EMPTY_KPT)
+  const [gratitudeNotes, setGratitudeNotes] = useState<string[]>([])
+  const [storyNote, setStoryNote] = useState('')
   const [healthLog, setHealthLog] = useState<HealthLog>(EMPTY_HEALTH_LOG)
   const [prevHealthLog, setPrevHealthLog] = useState<DailyPageRecord | undefined>(undefined)
-  const [kptOpen, setKptOpen] = useState(false)
+  const [gratitudeOpen, setGratitudeOpen] = useState(false)
+  const [storyOpen, setStoryOpen] = useState(false)
   const [healthLogOpen, setHealthLogOpen] = useState(false)
   const [saveStatus, setSaveStatus] = useState<'idle' | 'pending' | 'saved'>('idle')
 
@@ -81,7 +80,8 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
     pendingSaveRef.current = null
     void saveDailyPage(pending.date, {
       highlight: pending.highlight,
-      kpt: filterKpt(pending.kpt),
+      gratitudeNotes: filterGratitude(pending.gratitudeNotes),
+      storyNote: pending.storyNote,
       moodScore: pending.healthLog.moodScore,
       sleepQuality: pending.healthLog.sleepQuality,
       morningCondition: pending.healthLog.morningCondition,
@@ -104,7 +104,8 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
     void Promise.all([getDailyPage(date), getDailyPage(addDays(date, -1))]).then(([existing, prev]) => {
       if (cancelled) return
       setHighlight(existing?.highlight ?? '')
-      setKpt(existing?.kpt ?? EMPTY_KPT)
+      setGratitudeNotes(existing?.gratitudeNotes ?? [])
+      setStoryNote(existing?.storyNote ?? '')
       setHealthLog(withPrevFallback(existing, prev))
       setPrevHealthLog(prev)
       setLoaded(true)
@@ -122,11 +123,11 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
       skipNextSaveRef.current = false
       return
     }
-    pendingSaveRef.current = { date, highlight, kpt, healthLog }
+    pendingSaveRef.current = { date, highlight, gratitudeNotes, storyNote, healthLog }
     setSaveStatus('pending')
     if (timerRef.current !== null) clearTimeout(timerRef.current)
     timerRef.current = setTimeout(flush, AUTOSAVE_DELAY_MS)
-  }, [date, highlight, kpt, healthLog, loaded])
+  }, [date, highlight, gratitudeNotes, storyNote, healthLog, loaded])
 
   if (!loaded) {
     return <p className="p-4 text-sm text-neutral-500">読み込み中...</p>
@@ -153,14 +154,29 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
       <div>
         <button
           type="button"
-          onClick={() => setKptOpen((open) => !open)}
+          onClick={() => setGratitudeOpen((open) => !open)}
           className="text-sm text-neutral-500 underline"
         >
-          {kptOpen ? '− 振り返りを閉じる' : '＋ 振り返りを書く（任意）'}
+          {gratitudeOpen ? '− 感謝日記を閉じる' : '＋ 感謝日記を書く（任意）'}
         </button>
-        {kptOpen && (
+        {gratitudeOpen && (
           <div className="mt-3">
-            <KptSection value={kpt} onChange={setKpt} />
+            <GratitudeSection value={gratitudeNotes} onChange={setGratitudeNotes} />
+          </div>
+        )}
+      </div>
+
+      <div>
+        <button
+          type="button"
+          onClick={() => setStoryOpen((open) => !open)}
+          className="text-sm text-neutral-500 underline"
+        >
+          {storyOpen ? '− ストーリー日記を閉じる' : '＋ ストーリー日記を書く（任意）'}
+        </button>
+        {storyOpen && (
+          <div className="mt-3">
+            <StorySection value={storyNote} onChange={setStoryNote} />
           </div>
         )}
       </div>

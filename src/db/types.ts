@@ -27,12 +27,6 @@ export interface MonthlyPageRecord {
   updatedAt: string
 }
 
-export interface Kpt {
-  keep: string[]
-  problem: string[]
-  try: string[]
-}
-
 export interface HealthLog {
   moodScore: number | undefined
   sleepQuality: number | undefined
@@ -45,7 +39,8 @@ export interface HealthLog {
 export interface DailyPageRecord {
   date: string
   highlight: string
-  kpt: Kpt
+  gratitudeNotes: string[]
+  storyNote: string
   moodScore?: number
   sleepQuality?: number
   morningCondition?: number
