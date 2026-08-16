@@ -1,9 +1,11 @@
 import Dexie, { type Table } from 'dexie'
 import type {
+  ApiKeySettingsRecord,
   DailyPageRecord,
   HabitRecord,
   HabitResultRecord,
   MonthlyPageRecord,
+  ReviewInsightRecord,
 } from './types'
 
 export class JournalDB extends Dexie {
@@ -11,6 +13,8 @@ export class JournalDB extends Dexie {
   monthlyPages!: Table<MonthlyPageRecord, string>
   dailyPages!: Table<DailyPageRecord, string>
   habitResults!: Table<HabitResultRecord, string>
+  reviewInsights!: Table<ReviewInsightRecord, string>
+  apiKeySettings!: Table<ApiKeySettingsRecord, string>
 
   constructor() {
     super('journaling-app-db')
@@ -19,6 +23,10 @@ export class JournalDB extends Dexie {
       monthlyPages: 'monthId',
       dailyPages: 'date',
       habitResults: 'id, date, habitId, [date+habitId]',
+    })
+    this.version(2).stores({
+      reviewInsights: 'insightId, periodKey',
+      apiKeySettings: 'id',
     })
   }
 }

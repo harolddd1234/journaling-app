@@ -14,9 +14,16 @@ interface MonthlyPageProps {
   onChangeMonth: (monthId: string) => void
   onOpenSettings: () => void
   onOpenDaily: () => void
+  onOpenWeeklyReview: () => void
 }
 
-export function MonthlyPage({ monthId, onChangeMonth, onOpenSettings, onOpenDaily }: MonthlyPageProps) {
+export function MonthlyPage({
+  monthId,
+  onChangeMonth,
+  onOpenSettings,
+  onOpenDaily,
+  onOpenWeeklyReview,
+}: MonthlyPageProps) {
   useEffect(() => {
     void ensureMonthlyPage(monthId)
   }, [monthId])
@@ -57,6 +64,7 @@ export function MonthlyPage({ monthId, onChangeMonth, onOpenSettings, onOpenDail
         habits={habits}
         habitResults={habitResults}
         onOpenSettings={onOpenSettings}
+        onOpenWeeklyReview={onOpenWeeklyReview}
       />
       <ImprovementMetrics monthId={monthId} monthlyPage={monthlyPage} />
     </div>

@@ -2,17 +2,20 @@ import { useEffect, useState } from 'react'
 import { ensureHabitsSeeded } from '@/db/habits'
 import { getDailyPage } from '@/db/dailyPages'
 import { currentMonthId, todayStr } from '@/lib/date'
+import { currentWeekKey } from '@/lib/week'
 import { SoftReminderBanner } from '@/components/SoftReminderBanner'
 import { MonthlyPage } from '@/features/monthly/MonthlyPage'
 import { DailyPage } from '@/features/daily/DailyPage'
 import { HabitSettingsForm } from '@/features/settings/HabitSettingsForm'
+import { WeeklyReviewPage } from '@/features/weeklyReview/WeeklyReviewPage'
 
-type View = 'monthly' | 'daily' | 'settings'
+type View = 'monthly' | 'daily' | 'settings' | 'weeklyReview'
 
 function App() {
   const [view, setView] = useState<View>('monthly')
   const [monthId, setMonthId] = useState(currentMonthId())
   const [date, setDate] = useState(todayStr())
+  const [weekKey, setWeekKey] = useState(currentWeekKey())
   const [initialized, setInitialized] = useState(false)
 
   useEffect(() => {
@@ -54,6 +57,7 @@ function App() {
             setDate(todayStr())
             setView('daily')
           }}
+          onOpenWeeklyReview={() => setView('weeklyReview')}
         />
       )}
 
@@ -62,6 +66,14 @@ function App() {
       )}
 
       {view === 'settings' && <HabitSettingsForm onBack={() => setView('monthly')} />}
+
+      {view === 'weeklyReview' && (
+        <WeeklyReviewPage
+          weekKey={weekKey}
+          onChangeWeek={setWeekKey}
+          onOpenMonthly={() => setView('monthly')}
+        />
+      )}
     </div>
   )
 }

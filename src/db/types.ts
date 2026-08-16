@@ -59,3 +59,22 @@ export interface HabitResultRecord {
   status: HabitResultStatus
   memo?: string
 }
+
+export type ReviewPeriodType = 'WEEKLY'
+
+export interface ReviewInsightRecord {
+  insightId: string
+  periodType: ReviewPeriodType
+  periodKey: string
+  recurringMistakes: string
+  improvements: string
+  nextWeekFocus: string
+  generatedAt: string
+  edited: boolean
+}
+
+export interface ApiKeySettingsRecord {
+  id: 'anthropic'
+  apiKey: string
+  updatedAt: string
+}

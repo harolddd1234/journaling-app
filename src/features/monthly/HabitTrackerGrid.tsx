@@ -14,9 +14,16 @@ interface HabitTrackerGridProps {
   habits: HabitRecord[]
   habitResults: HabitResultRecord[]
   onOpenSettings: () => void
+  onOpenWeeklyReview: () => void
 }
 
-export function HabitTrackerGrid({ monthId, habits, habitResults, onOpenSettings }: HabitTrackerGridProps) {
+export function HabitTrackerGrid({
+  monthId,
+  habits,
+  habitResults,
+  onOpenSettings,
+  onOpenWeeklyReview,
+}: HabitTrackerGridProps) {
   const [open, setOpen] = useState(true)
   const activeHabits = habits.filter((h) => h.active)
   const dates = daysInMonth(monthId)
@@ -34,9 +41,14 @@ export function HabitTrackerGrid({ monthId, habits, habitResults, onOpenSettings
         <span aria-hidden="true">{open ? '▾' : '▸'}</span>
         <span>習慣トラッカー</span>
       </button>
-      <button type="button" onClick={onOpenSettings} className="text-xs text-neutral-400 underline">
-        習慣設定
-      </button>
+      <div className="flex items-center gap-3">
+        <button type="button" onClick={onOpenWeeklyReview} className="text-xs text-neutral-400 underline">
+          週次レビュー
+        </button>
+        <button type="button" onClick={onOpenSettings} className="text-xs text-neutral-400 underline">
+          習慣設定
+        </button>
+      </div>
     </div>
   )
 

@@ -60,6 +60,13 @@ export async function getRecentDailyPages(days: number): Promise<DailyPageRecord
   return db.dailyPages.where('date').aboveOrEqual(start).toArray()
 }
 
+export async function getDailyPagesInRange(
+  startDate: string,
+  endDate: string,
+): Promise<DailyPageRecord[]> {
+  return db.dailyPages.where('date').between(startDate, endDate, true, true).toArray()
+}
+
 export async function getLastHighlightDate(): Promise<string | null> {
   // Filtered on highlight, not just record existence: a day can now have a
   // saved row from gratitude/story/mood alone (autosave), which must not
