@@ -12,8 +12,11 @@ const EMPTY_HEALTH_LOG: HealthLog = {
   sleepQuality: undefined,
   morningCondition: undefined,
   motivation: undefined,
+  breakfastEaten: undefined,
+  alcoholConsumed: undefined,
   bedTime: undefined,
   wakeTime: undefined,
+  activityStartMinutes: undefined,
 }
 const AUTOSAVE_DELAY_MS = 600
 
@@ -27,24 +30,30 @@ interface PendingSave {
   date: string
   highlight: string
   gratitudeNotes: string[]
-  storyNote: string
+  storyEntries: string[]
   healthLog: HealthLog
 }
 
 // Time fields still inherit yesterday's value directly into today's editable
-// state (prefilled and savable as-is). Score fields deliberately do NOT: a
-// score is only ever set by the user tapping a button (see ScoreInput's
-// prevValue hint), so an untouched score must stay undefined here rather than
-// silently becoming today's saved value. highlight is excluded entirely
-// since it's the record-completion signal and must never be prefilled.
+// state (prefilled and savable as-is). Score-like fields deliberately do NOT:
+// they're only ever set by the user tapping a button (see ScoreInput's and
+// YesNoInput's prevValue hint), so an untouched value must stay undefined
+// here rather than silently becoming today's saved value. activityStartMinutes
+// is a freshly-measured duration each day (not a carried-over clock time), so
+// it belongs in this same "no fallback" bucket despite being a plain number
+// input. highlight is excluded entirely since it's the record-completion
+// signal and must never be prefilled.
 function withPrevFallback(today: DailyPageRecord | undefined, prev: DailyPageRecord | undefined): HealthLog {
   return {
     moodScore: today?.moodScore,
     sleepQuality: today?.sleepQuality,
     morningCondition: today?.morningCondition,
     motivation: today?.motivation,
+    breakfastEaten: today?.breakfastEaten,
+    alcoholConsumed: today?.alcoholConsumed,
     bedTime: today?.bedTime ?? prev?.bedTime,
     wakeTime: today?.wakeTime ?? prev?.wakeTime,
+    activityStartMinutes: today?.activityStartMinutes,
   }
 }
 
@@ -56,7 +65,7 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
   const [loaded, setLoaded] = useState(false)
   const [highlight, setHighlight] = useState('')
   const [gratitudeNotes, setGratitudeNotes] = useState<string[]>([])
-  const [storyNote, setStoryNote] = useState('')
+  const [storyEntries, setStoryEntries] = useState<string[]>([])
   const [healthLog, setHealthLog] = useState<HealthLog>(EMPTY_HEALTH_LOG)
   const [prevHealthLog, setPrevHealthLog] = useState<DailyPageRecord | undefined>(undefined)
   const [gratitudeOpen, setGratitudeOpen] = useState(false)
@@ -81,13 +90,16 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
     void saveDailyPage(pending.date, {
       highlight: pending.highlight,
       gratitudeNotes: filterGratitude(pending.gratitudeNotes),
-      storyNote: pending.storyNote,
+      storyEntries: pending.storyEntries,
       moodScore: pending.healthLog.moodScore,
       sleepQuality: pending.healthLog.sleepQuality,
       morningCondition: pending.healthLog.morningCondition,
       motivation: pending.healthLog.motivation,
+      breakfastEaten: pending.healthLog.breakfastEaten,
+      alcoholConsumed: pending.healthLog.alcoholConsumed,
       bedTime: pending.healthLog.bedTime,
       wakeTime: pending.healthLog.wakeTime,
+      activityStartMinutes: pending.healthLog.activityStartMinutes,
     }).then(() => setSaveStatus('saved'))
   }
 
@@ -105,7 +117,7 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
       if (cancelled) return
       setHighlight(existing?.highlight ?? '')
       setGratitudeNotes(existing?.gratitudeNotes ?? [])
-      setStoryNote(existing?.storyNote ?? '')
+      setStoryEntries(existing?.storyEntries ?? [])
       setHealthLog(withPrevFallback(existing, prev))
       setPrevHealthLog(prev)
       setLoaded(true)
@@ -123,11 +135,11 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
       skipNextSaveRef.current = false
       return
     }
-    pendingSaveRef.current = { date, highlight, gratitudeNotes, storyNote, healthLog }
+    pendingSaveRef.current = { date, highlight, gratitudeNotes, storyEntries, healthLog }
     setSaveStatus('pending')
     if (timerRef.current !== null) clearTimeout(timerRef.current)
     timerRef.current = setTimeout(flush, AUTOSAVE_DELAY_MS)
-  }, [date, highlight, gratitudeNotes, storyNote, healthLog, loaded])
+  }, [date, highlight, gratitudeNotes, storyEntries, healthLog, loaded])
 
   if (!loaded) {
     return <p className="p-4 text-sm text-neutral-500">読み込み中...</p>
@@ -176,7 +188,7 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
         </button>
         {storyOpen && (
           <div className="mt-3">
-            <StorySection value={storyNote} onChange={setStoryNote} />
+            <StorySection value={storyEntries} onChange={setStoryEntries} />
           </div>
         )}
       </div>

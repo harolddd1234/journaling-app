@@ -19,7 +19,8 @@ interface WeeklyReviewPageProps {
 
 function totalContentLength(pages: DailyPageRecord[]): number {
   return pages.reduce(
-    (sum, p) => sum + p.highlight.trim().length + p.gratitudeNotes.join('').trim().length + p.storyNote.trim().length,
+    (sum, p) =>
+      sum + p.highlight.trim().length + p.gratitudeNotes.join('').trim().length + p.storyEntries.join('').trim().length,
     0,
   )
 }

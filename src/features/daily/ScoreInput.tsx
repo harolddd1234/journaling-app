@@ -5,16 +5,19 @@ interface ScoreInputProps {
   // user can see it as a candidate without it being pre-selected or saved.
   prevValue?: number
   onChange: (value: number | undefined) => void
+  // Defaults to the 1-5 scale used by the original mood/condition scores.
+  // Callers with a different range (e.g. meal count) can override it.
+  options?: number[]
 }
 
-const SCORES = Array.from({ length: 5 }, (_, i) => i + 1)
+const DEFAULT_SCORES = Array.from({ length: 5 }, (_, i) => i + 1)
 
-export function ScoreInput({ label, value, prevValue, onChange }: ScoreInputProps) {
+export function ScoreInput({ label, value, prevValue, onChange, options = DEFAULT_SCORES }: ScoreInputProps) {
   return (
     <div className="space-y-1">
       <h3 className="text-sm font-medium text-neutral-500">{label}</h3>
       <div className="flex flex-wrap gap-1">
-        {SCORES.map((score) => (
+        {options.map((score) => (
           <button
             key={score}
             type="button"

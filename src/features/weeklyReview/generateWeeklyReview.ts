@@ -16,11 +16,12 @@ const SECTION_HEADERS = {
 function buildPrompt(weekKey: string, dailyPages: DailyPageRecord[]): string {
   const daysText = dailyPages
     .filter(
-      (p) => p.highlight.trim() || p.gratitudeNotes.some((g) => g.trim()) || p.storyNote.trim(),
+      (p) => p.highlight.trim() || p.gratitudeNotes.some((g) => g.trim()) || p.storyEntries.some((s) => s.trim()),
     )
     .map((p) => {
       const gratitude = p.gratitudeNotes.filter((g) => g.trim()).join(' / ')
-      return `【${p.date}】\nハイライト: ${p.highlight || '(なし)'}\n感謝: ${gratitude || '(なし)'}\nストーリー: ${p.storyNote || '(なし)'}`
+      const story = p.storyEntries.filter((s) => s.trim()).join(' / ')
+      return `【${p.date}】\nハイライト: ${p.highlight || '(なし)'}\n感謝: ${gratitude || '(なし)'}\nストーリー: ${story || '(なし)'}`
     })
     .join('\n\n')
 

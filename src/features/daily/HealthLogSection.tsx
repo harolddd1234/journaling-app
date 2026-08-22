@@ -1,11 +1,16 @@
 import type { HealthLog } from '@/db/types'
 import { ScoreInput } from './ScoreInput'
+import { YesNoInput } from './YesNoInput'
 
 interface HealthLogSectionProps {
   value: HealthLog
   // Yesterday's scores, shown only as an unselected hint (see ScoreInput).
   prevValue?: Partial<HealthLog>
   onChange: (value: HealthLog) => void
+}
+
+function clampMinutes(n: number): number {
+  return Math.min(99, Math.max(0, Math.round(n)))
 }
 
 export function HealthLogSection({ value, prevValue, onChange }: HealthLogSectionProps) {
@@ -42,6 +47,34 @@ export function HealthLogSection({ value, prevValue, onChange }: HealthLogSectio
         </div>
       </div>
 
+      <div className="space-y-1">
+        <label htmlFor="activityStartMinutes" className="text-sm font-medium text-neutral-500">
+          行動開始までに要した時間
+        </label>
+        <div className="flex items-center gap-2">
+          <input
+            id="activityStartMinutes"
+            type="number"
+            inputMode="numeric"
+            min={0}
+            max={99}
+            value={value.activityStartMinutes ?? ''}
+            onChange={(e) => {
+              const raw = e.target.value
+              if (raw === '') {
+                patch({ activityStartMinutes: undefined })
+                return
+              }
+              const n = Number(raw)
+              if (Number.isNaN(n)) return
+              patch({ activityStartMinutes: clampMinutes(n) })
+            }}
+            className="w-20 rounded border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
+          />
+          <span className="text-sm text-neutral-500">分</span>
+        </div>
+      </div>
+
       <ScoreInput
         label="睡眠の質"
         value={value.sleepQuality}
@@ -65,6 +98,18 @@ export function HealthLogSection({ value, prevValue, onChange }: HealthLogSectio
         value={value.moodScore}
         prevValue={prevValue?.moodScore}
         onChange={(v) => patch({ moodScore: v })}
+      />
+      <YesNoInput
+        label="朝食有無"
+        value={value.breakfastEaten}
+        prevValue={prevValue?.breakfastEaten}
+        onChange={(v) => patch({ breakfastEaten: v })}
+      />
+      <YesNoInput
+        label="飲酒有無"
+        value={value.alcoholConsumed}
+        prevValue={prevValue?.alcoholConsumed}
+        onChange={(v) => patch({ alcoholConsumed: v })}
       />
     </div>
   )

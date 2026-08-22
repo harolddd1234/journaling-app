@@ -32,21 +32,27 @@ export interface HealthLog {
   sleepQuality: number | undefined
   morningCondition: number | undefined
   motivation: number | undefined
+  breakfastEaten: boolean | undefined
+  alcoholConsumed: boolean | undefined
   bedTime: string | undefined
   wakeTime: string | undefined
+  activityStartMinutes: number | undefined
 }
 
 export interface DailyPageRecord {
   date: string
   highlight: string
   gratitudeNotes: string[]
-  storyNote: string
+  storyEntries: string[]
   moodScore?: number
   sleepQuality?: number
   morningCondition?: number
   motivation?: number
+  breakfastEaten?: boolean
+  alcoholConsumed?: boolean
   bedTime?: string
   wakeTime?: string
+  activityStartMinutes?: number
   updatedAt: string
 }
 

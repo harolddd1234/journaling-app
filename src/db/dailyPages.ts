@@ -11,28 +11,34 @@ export async function saveDailyPage(
   data: {
     highlight: string
     gratitudeNotes?: string[]
-    storyNote?: string
+    storyEntries?: string[]
     moodScore?: number
     sleepQuality?: number
     morningCondition?: number
     motivation?: number
+    breakfastEaten?: boolean
+    alcoholConsumed?: boolean
     bedTime?: string
     wakeTime?: string
+    activityStartMinutes?: number
   },
 ): Promise<void> {
   const highlight = data.highlight.trim()
   const gratitudeNotes = data.gratitudeNotes ?? []
-  const storyNote = (data.storyNote ?? '').trim()
+  const storyEntries = (data.storyEntries ?? []).map((s) => s.trim()).filter((s) => s !== '')
   const isEmpty =
     highlight === '' &&
     gratitudeNotes.length === 0 &&
-    storyNote === '' &&
+    storyEntries.length === 0 &&
     data.moodScore === undefined &&
     data.sleepQuality === undefined &&
     data.morningCondition === undefined &&
     data.motivation === undefined &&
+    data.breakfastEaten === undefined &&
+    data.alcoholConsumed === undefined &&
     data.bedTime === undefined &&
-    data.wakeTime === undefined
+    data.wakeTime === undefined &&
+    data.activityStartMinutes === undefined
 
   if (isEmpty) {
     await db.dailyPages.delete(date)
@@ -43,13 +49,16 @@ export async function saveDailyPage(
     date,
     highlight,
     gratitudeNotes,
-    storyNote,
+    storyEntries,
     moodScore: data.moodScore,
     sleepQuality: data.sleepQuality,
     morningCondition: data.morningCondition,
     motivation: data.motivation,
+    breakfastEaten: data.breakfastEaten,
+    alcoholConsumed: data.alcoholConsumed,
     bedTime: data.bedTime,
     wakeTime: data.wakeTime,
+    activityStartMinutes: data.activityStartMinutes,
     updatedAt: new Date().toISOString(),
   }
   await db.dailyPages.put(record)
