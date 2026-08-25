@@ -8,6 +8,7 @@ import { WeeklyDots } from '@/components/WeeklyDots'
 import { HabitTrackerGrid } from './HabitTrackerGrid'
 import { GoalsList } from './GoalsList'
 import { ImprovementMetrics } from './ImprovementMetrics'
+import { HealthLogSummary } from './HealthLogSummary'
 
 interface MonthlyPageProps {
   monthId: string
@@ -67,6 +68,7 @@ export function MonthlyPage({
         onOpenWeeklyReview={onOpenWeeklyReview}
       />
       <ImprovementMetrics monthId={monthId} monthlyPage={monthlyPage} />
+      <HealthLogSummary />
     </div>
   )
 }
