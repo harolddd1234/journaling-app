@@ -2,18 +2,17 @@ import { useState } from 'react'
 import { updateImprovementMetrics } from '@/db/monthlyPages'
 import type { ImprovementMetric, MonthlyPageRecord } from '@/db/types'
 
-const MAX_METRICS = 3
-
 interface ImprovementMetricsProps {
   monthId: string
   monthlyPage: MonthlyPageRecord
+  metricsLimit: number
 }
 
-export function ImprovementMetrics({ monthId, monthlyPage }: ImprovementMetricsProps) {
+export function ImprovementMetrics({ monthId, monthlyPage, metricsLimit }: ImprovementMetricsProps) {
   const { improvementMetrics } = monthlyPage
 
   function addMetric() {
-    if (improvementMetrics.length >= MAX_METRICS) return
+    if (improvementMetrics.length >= metricsLimit) return
     const metric: ImprovementMetric = { id: crypto.randomUUID(), label: '', value: '' }
     void updateImprovementMetrics(monthId, [...improvementMetrics, metric])
   }
@@ -35,14 +34,14 @@ export function ImprovementMetrics({ monthId, monthlyPage }: ImprovementMetricsP
   return (
     <div className="space-y-2">
       <h2 className="text-sm font-medium text-neutral-500">
-        改善項目（任意・月末にまとめてでOK。例: 体重、睡眠時間）
+        改善項目（{improvementMetrics.length}/{metricsLimit}・任意・月末にまとめてでOK。例: 体重、睡眠時間）
       </h2>
       <ul className="space-y-1">
         {improvementMetrics.map((metric) => (
           <MetricRow key={metric.id} metric={metric} onPatch={patchMetric} onRemove={removeMetric} />
         ))}
       </ul>
-      {improvementMetrics.length < MAX_METRICS && (
+      {improvementMetrics.length < metricsLimit && (
         <button type="button" onClick={addMetric} className="text-sm text-neutral-500 underline">
           + 項目を追加
         </button>

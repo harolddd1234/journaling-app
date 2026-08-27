@@ -34,6 +34,7 @@ export interface HealthLog {
   motivation: number | undefined
   breakfastEaten: boolean | undefined
   alcoholConsumed: boolean | undefined
+  medicationTaken: boolean | undefined
   bedTime: string | undefined
   wakeTime: string | undefined
   activityStartMinutes: number | undefined
@@ -50,6 +51,7 @@ export interface DailyPageRecord {
   motivation?: number
   breakfastEaten?: boolean
   alcoholConsumed?: boolean
+  medicationTaken?: boolean
   bedTime?: string
   wakeTime?: string
   activityStartMinutes?: number
@@ -82,5 +84,13 @@ export interface ReviewInsightRecord {
 export interface ApiKeySettingsRecord {
   id: 'anthropic'
   apiKey: string
+  updatedAt: string
+}
+
+export interface AppSettingsRecord {
+  id: 'app'
+  habitTrackerLimit: number
+  improvementMetricsLimit: number
+  medicationTrackingEnabled: boolean
   updatedAt: string
 }

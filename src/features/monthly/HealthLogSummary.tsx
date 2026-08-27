@@ -1,6 +1,7 @@
 import { Fragment, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { getRecentDailyPages } from '@/db/dailyPages'
+import { getAppSettings } from '@/db/appSettings'
 import { addDays, todayStr } from '@/lib/date'
 import type { DailyPageRecord } from '@/db/types'
 
@@ -10,7 +11,7 @@ const SCORE_MIN = 1
 const SCORE_MAX = 5
 
 type ScoreKey = 'moodScore' | 'sleepQuality' | 'morningCondition' | 'motivation'
-type BoolKey = 'breakfastEaten' | 'alcoholConsumed'
+type BoolKey = 'breakfastEaten' | 'alcoholConsumed' | 'medicationTaken'
 type SleepMode = 'duration' | 'range'
 
 const SCORE_ROWS: { label: string; key: ScoreKey }[] = [
@@ -20,9 +21,11 @@ const SCORE_ROWS: { label: string; key: ScoreKey }[] = [
   { label: 'やる気', key: 'motivation' },
 ]
 
-const BOOL_ROWS: { label: string; key: BoolKey }[] = [
+const BOOL_ROWS: { label: string; key: BoolKey; distinguishUnset?: boolean }[] = [
   { label: '朝食', key: 'breakfastEaten' },
   { label: '飲酒', key: 'alcoholConsumed' },
+  // 服薬は飲み忘れ防止が目的のため、「なし」と「未記録」を区別表示する(他2項目は既存表示を維持)
+  { label: '服薬', key: 'medicationTaken', distinguishUnset: true },
 ]
 
 // 睡眠時間モード: 0-10時間を100%としてバー幅を表現
@@ -89,9 +92,13 @@ function sleepBar(page: DailyPageRecord | undefined, mode: SleepMode): SleepBar 
 
 export function HealthLogSummary() {
   const recentPages = useLiveQuery(() => getRecentDailyPages(DAYS), [])
+  const appSettings = useLiveQuery(() => getAppSettings(), [])
   const [sleepMode, setSleepMode] = useState<SleepMode>('duration')
 
   if (recentPages === undefined) return null
+
+  const medicationEnabled = appSettings?.medicationTrackingEnabled ?? true
+  const boolRows = medicationEnabled ? BOOL_ROWS : BOOL_ROWS.filter((row) => row.key !== 'medicationTaken')
 
   const today = todayStr()
   const dates = Array.from({ length: DAYS }, (_, i) => addDays(today, -(DAYS - 1 - i)))
@@ -131,14 +138,17 @@ export function HealthLogSummary() {
             </Fragment>
           ))}
 
-          {BOOL_ROWS.map((row) => (
+          {boolRows.map((row) => (
             <Fragment key={row.key}>
               <span className="text-left text-xs text-neutral-500">{row.label}</span>
-              {dates.map((date) => (
-                <span key={date} className="leading-none">
-                  {pagesByDate.get(date)?.[row.key] ? '█' : ''}
-                </span>
-              ))}
+              {dates.map((date) => {
+                const value = pagesByDate.get(date)?.[row.key]
+                return (
+                  <span key={date} className="leading-none">
+                    {value ? '█' : row.distinguishUnset && value === false ? '□' : ''}
+                  </span>
+                )
+              })}
             </Fragment>
           ))}
         </div>

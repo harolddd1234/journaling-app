@@ -18,6 +18,7 @@ export async function saveDailyPage(
     motivation?: number
     breakfastEaten?: boolean
     alcoholConsumed?: boolean
+    medicationTaken?: boolean
     bedTime?: string
     wakeTime?: string
     activityStartMinutes?: number
@@ -36,6 +37,7 @@ export async function saveDailyPage(
     data.motivation === undefined &&
     data.breakfastEaten === undefined &&
     data.alcoholConsumed === undefined &&
+    data.medicationTaken === undefined &&
     data.bedTime === undefined &&
     data.wakeTime === undefined &&
     data.activityStartMinutes === undefined
@@ -56,6 +58,7 @@ export async function saveDailyPage(
     motivation: data.motivation,
     breakfastEaten: data.breakfastEaten,
     alcoholConsumed: data.alcoholConsumed,
+    medicationTaken: data.medicationTaken,
     bedTime: data.bedTime,
     wakeTime: data.wakeTime,
     activityStartMinutes: data.activityStartMinutes,

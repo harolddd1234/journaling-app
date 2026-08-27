@@ -1,18 +1,20 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { ensureHabitsSeeded, getHabits, updateHabit } from '@/db/habits'
+import { getHabits, updateHabit } from '@/db/habits'
+import { getAppSettings } from '@/db/appSettings'
+import { HABIT_LIMIT_DEFAULT } from '@/lib/constants'
 import type { HabitRecord } from '@/db/types'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 
 interface HabitSettingsFormProps {
   onBack: () => void
+  onOpenAppSettings: () => void
 }
 
-export function HabitSettingsForm({ onBack }: HabitSettingsFormProps) {
-  useEffect(() => {
-    void ensureHabitsSeeded()
-  }, [])
-
+export function HabitSettingsForm({ onBack, onOpenAppSettings }: HabitSettingsFormProps) {
   const habits = useLiveQuery(() => getHabits(), [])
+  const appSettings = useLiveQuery(() => getAppSettings(), [])
+  const habitLimit = appSettings?.habitTrackerLimit ?? HABIT_LIMIT_DEFAULT
+  const visibleHabits = habits?.filter((h) => h.sortOrder < habitLimit)
 
   return (
     <div className="space-y-6 p-4">
@@ -23,11 +25,15 @@ export function HabitSettingsForm({ onBack }: HabitSettingsFormProps) {
         </button>
       </header>
 
-      {!habits ? (
+      <button type="button" onClick={onOpenAppSettings} className="text-sm text-neutral-500 underline">
+        表示件数などの設定はこちら
+      </button>
+
+      {!visibleHabits ? (
         <p className="text-sm text-neutral-500">読み込み中...</p>
       ) : (
         <ul className="space-y-2">
-          {habits.map((habit) => (
+          {visibleHabits.map((habit) => (
             <HabitSlot key={habit.habitId} habit={habit} />
           ))}
         </ul>

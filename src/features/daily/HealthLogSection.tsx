@@ -7,13 +7,14 @@ interface HealthLogSectionProps {
   // Yesterday's scores, shown only as an unselected hint (see ScoreInput).
   prevValue?: Partial<HealthLog>
   onChange: (value: HealthLog) => void
+  medicationEnabled: boolean
 }
 
 function clampMinutes(n: number): number {
   return Math.min(99, Math.max(0, Math.round(n)))
 }
 
-export function HealthLogSection({ value, prevValue, onChange }: HealthLogSectionProps) {
+export function HealthLogSection({ value, prevValue, onChange, medicationEnabled }: HealthLogSectionProps) {
   function patch(partial: Partial<HealthLog>) {
     onChange({ ...value, ...partial })
   }
@@ -111,6 +112,14 @@ export function HealthLogSection({ value, prevValue, onChange }: HealthLogSectio
         prevValue={prevValue?.alcoholConsumed}
         onChange={(v) => patch({ alcoholConsumed: v })}
       />
+      {medicationEnabled && (
+        <YesNoInput
+          label="服薬有無"
+          value={value.medicationTaken}
+          prevValue={prevValue?.medicationTaken}
+          onChange={(v) => patch({ medicationTaken: v })}
+        />
+      )}
     </div>
   )
 }

@@ -2,8 +2,10 @@ import { useEffect } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { getHabits } from '@/db/habits'
 import { getHabitResultsForMonth } from '@/db/habitResults'
+import { getAppSettings } from '@/db/appSettings'
 import { ensureMonthlyPage, getMonthlyPage } from '@/db/monthlyPages'
 import { addMonths } from '@/lib/date'
+import { HABIT_LIMIT_DEFAULT, IMPROVEMENT_METRICS_LIMIT_DEFAULT } from '@/lib/constants'
 import { WeeklyDots } from '@/components/WeeklyDots'
 import { HabitTrackerGrid } from './HabitTrackerGrid'
 import { GoalsList } from './GoalsList'
@@ -14,6 +16,7 @@ interface MonthlyPageProps {
   monthId: string
   onChangeMonth: (monthId: string) => void
   onOpenSettings: () => void
+  onOpenAppSettings: () => void
   onOpenDaily: () => void
   onOpenWeeklyReview: () => void
 }
@@ -22,6 +25,7 @@ export function MonthlyPage({
   monthId,
   onChangeMonth,
   onOpenSettings,
+  onOpenAppSettings,
   onOpenDaily,
   onOpenWeeklyReview,
 }: MonthlyPageProps) {
@@ -32,6 +36,9 @@ export function MonthlyPage({
   const monthlyPage = useLiveQuery(() => getMonthlyPage(monthId), [monthId])
   const habits = useLiveQuery(() => getHabits(), [])
   const habitResults = useLiveQuery(() => getHabitResultsForMonth(monthId), [monthId])
+  const appSettings = useLiveQuery(() => getAppSettings(), [])
+  const habitLimit = appSettings?.habitTrackerLimit ?? HABIT_LIMIT_DEFAULT
+  const metricsLimit = appSettings?.improvementMetricsLimit ?? IMPROVEMENT_METRICS_LIMIT_DEFAULT
 
   if (!monthlyPage || !habits || !habitResults) {
     return <p className="p-4 text-sm text-neutral-500">読み込み中...</p>
@@ -49,7 +56,12 @@ export function MonthlyPage({
         </button>
       </header>
 
-      <WeeklyDots />
+      <div className="flex items-center justify-between">
+        <WeeklyDots />
+        <button type="button" onClick={onOpenAppSettings} aria-label="設定" className="text-neutral-400">
+          ⚙
+        </button>
+      </div>
 
       <button
         type="button"
@@ -64,10 +76,11 @@ export function MonthlyPage({
         monthId={monthId}
         habits={habits}
         habitResults={habitResults}
+        habitLimit={habitLimit}
         onOpenSettings={onOpenSettings}
         onOpenWeeklyReview={onOpenWeeklyReview}
       />
-      <ImprovementMetrics monthId={monthId} monthlyPage={monthlyPage} />
+      <ImprovementMetrics monthId={monthId} monthlyPage={monthlyPage} metricsLimit={metricsLimit} />
       <HealthLogSummary />
     </div>
   )

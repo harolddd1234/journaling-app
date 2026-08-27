@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
 import { ensureHabitsSeeded } from '@/db/habits'
+import { getAppSettings } from '@/db/appSettings'
 import { getDailyPage } from '@/db/dailyPages'
 import { currentMonthId, todayStr } from '@/lib/date'
 import { currentWeekKey } from '@/lib/week'
@@ -7,9 +9,10 @@ import { SoftReminderBanner } from '@/components/SoftReminderBanner'
 import { MonthlyPage } from '@/features/monthly/MonthlyPage'
 import { DailyPage } from '@/features/daily/DailyPage'
 import { HabitSettingsForm } from '@/features/settings/HabitSettingsForm'
+import { AppSettingsForm } from '@/features/settings/AppSettingsForm'
 import { WeeklyReviewPage } from '@/features/weeklyReview/WeeklyReviewPage'
 
-type View = 'monthly' | 'daily' | 'settings' | 'weeklyReview'
+type View = 'monthly' | 'daily' | 'settings' | 'appSettings' | 'weeklyReview'
 
 function App() {
   const [view, setView] = useState<View>('monthly')
@@ -18,9 +21,15 @@ function App() {
   const [weekKey, setWeekKey] = useState(currentWeekKey())
   const [initialized, setInitialized] = useState(false)
 
+  const appSettings = useLiveQuery(() => getAppSettings(), [])
+
+  // Seeding is centralized here (rather than also in HabitSettingsForm) so a
+  // navigation to that screen before this effect resolves can't seed slots
+  // with a stale default limit and then immediately re-seed with the real one.
   useEffect(() => {
-    void ensureHabitsSeeded()
-  }, [])
+    if (appSettings === undefined) return
+    void ensureHabitsSeeded(appSettings.habitTrackerLimit)
+  }, [appSettings])
 
   // First launch only: if today has no highlight yet, open straight into
   // writing it instead of landing on the monthly overview.
@@ -53,6 +62,7 @@ function App() {
           monthId={monthId}
           onChangeMonth={setMonthId}
           onOpenSettings={() => setView('settings')}
+          onOpenAppSettings={() => setView('appSettings')}
           onOpenDaily={() => {
             setDate(todayStr())
             setView('daily')
@@ -65,7 +75,11 @@ function App() {
         <DailyPage date={date} onChangeDate={setDate} onOpenMonthly={() => setView('monthly')} />
       )}
 
-      {view === 'settings' && <HabitSettingsForm onBack={() => setView('monthly')} />}
+      {view === 'settings' && (
+        <HabitSettingsForm onBack={() => setView('monthly')} onOpenAppSettings={() => setView('appSettings')} />
+      )}
+
+      {view === 'appSettings' && <AppSettingsForm onBack={() => setView('monthly')} />}
 
       {view === 'weeklyReview' && (
         <WeeklyReviewPage

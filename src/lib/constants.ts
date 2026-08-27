@@ -1,4 +1,7 @@
-export const MAX_HABITS = 5
+export const HABIT_LIMIT_DEFAULT = 5
+export const HABIT_LIMIT_MAX = 10
+export const IMPROVEMENT_METRICS_LIMIT_DEFAULT = 3
+export const IMPROVEMENT_METRICS_LIMIT_MAX = 10
 export const MAX_TOP_GOALS = 3
 export const REMINDER_THRESHOLD_DAYS = 2
 export const ANTHROPIC_MODEL = 'claude-haiku-4-5'

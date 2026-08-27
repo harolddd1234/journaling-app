@@ -1,6 +1,7 @@
 import Dexie, { type Table } from 'dexie'
 import type {
   ApiKeySettingsRecord,
+  AppSettingsRecord,
   DailyPageRecord,
   HabitRecord,
   HabitResultRecord,
@@ -15,6 +16,7 @@ export class JournalDB extends Dexie {
   habitResults!: Table<HabitResultRecord, string>
   reviewInsights!: Table<ReviewInsightRecord, string>
   apiKeySettings!: Table<ApiKeySettingsRecord, string>
+  appSettings!: Table<AppSettingsRecord, string>
 
   constructor() {
     super('journaling-app-db')
@@ -44,6 +46,9 @@ export class JournalDB extends Dexie {
             delete record.storyNote
           })
       })
+    this.version(4).stores({
+      appSettings: 'id',
+    })
   }
 }
 

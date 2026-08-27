@@ -13,6 +13,7 @@ interface HabitTrackerGridProps {
   monthId: string
   habits: HabitRecord[]
   habitResults: HabitResultRecord[]
+  habitLimit: number
   onOpenSettings: () => void
   onOpenWeeklyReview: () => void
 }
@@ -21,11 +22,12 @@ export function HabitTrackerGrid({
   monthId,
   habits,
   habitResults,
+  habitLimit,
   onOpenSettings,
   onOpenWeeklyReview,
 }: HabitTrackerGridProps) {
   const [open, setOpen] = useState(true)
-  const activeHabits = habits.filter((h) => h.active)
+  const activeHabits = habits.filter((h) => h.active && h.sortOrder < habitLimit)
   const dates = daysInMonth(monthId)
 
   const resultMap = new Map(habitResults.map((r) => [`${r.date}_${r.habitId}`, r.status]))
@@ -109,6 +111,9 @@ export function HabitTrackerGrid({
               </tbody>
             </table>
           </div>
+          {activeHabits.length > 5 && (
+            <p className="text-xs text-neutral-400">→ 横スクロールで全て確認できます</p>
+          )}
         </>
       )}
     </div>
