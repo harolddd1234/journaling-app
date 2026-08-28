@@ -32,9 +32,7 @@ export interface HealthLog {
   sleepQuality: number | undefined
   morningCondition: number | undefined
   motivation: number | undefined
-  breakfastEaten: boolean | undefined
-  alcoholConsumed: boolean | undefined
-  medicationTaken: boolean | undefined
+  customFlags: (boolean | undefined)[]
   bedTime: string | undefined
   wakeTime: string | undefined
   activityStartMinutes: number | undefined
@@ -49,9 +47,7 @@ export interface DailyPageRecord {
   sleepQuality?: number
   morningCondition?: number
   motivation?: number
-  breakfastEaten?: boolean
-  alcoholConsumed?: boolean
-  medicationTaken?: boolean
+  customFlags?: (boolean | undefined)[]
   bedTime?: string
   wakeTime?: string
   activityStartMinutes?: number
@@ -87,10 +83,17 @@ export interface ApiKeySettingsRecord {
   updatedAt: string
 }
 
+export interface CustomFlagLabel {
+  label: string
+  visible: boolean
+}
+
 export interface AppSettingsRecord {
   id: 'app'
   habitTrackerLimit: number
   improvementMetricsLimit: number
-  medicationTrackingEnabled: boolean
+  customFlagLabels: CustomFlagLabel[]
+  sleepBedTimeThreshold: string
+  sleepWakeTimeThreshold: string
   updatedAt: string
 }

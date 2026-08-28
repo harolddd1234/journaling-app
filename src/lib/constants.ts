@@ -7,3 +7,6 @@ export const REMINDER_THRESHOLD_DAYS = 2
 export const ANTHROPIC_MODEL = 'claude-haiku-4-5'
 export const ANTHROPIC_MAX_TOKENS = 1024
 export const MIN_WEEKLY_CONTENT_LENGTH = 20
+export const CUSTOM_FLAG_COUNT = 5
+export const SLEEP_BEDTIME_THRESHOLD_DEFAULT = '00:00'
+export const SLEEP_WAKETIME_THRESHOLD_DEFAULT = '07:00'

@@ -1,4 +1,4 @@
-import type { HealthLog } from '@/db/types'
+import type { CustomFlagLabel, HealthLog } from '@/db/types'
 import { ScoreInput } from './ScoreInput'
 import { YesNoInput } from './YesNoInput'
 
@@ -7,16 +7,22 @@ interface HealthLogSectionProps {
   // Yesterday's scores, shown only as an unselected hint (see ScoreInput).
   prevValue?: Partial<HealthLog>
   onChange: (value: HealthLog) => void
-  medicationEnabled: boolean
+  customFlagLabels: CustomFlagLabel[]
 }
 
 function clampMinutes(n: number): number {
   return Math.min(99, Math.max(0, Math.round(n)))
 }
 
-export function HealthLogSection({ value, prevValue, onChange, medicationEnabled }: HealthLogSectionProps) {
+export function HealthLogSection({ value, prevValue, onChange, customFlagLabels }: HealthLogSectionProps) {
   function patch(partial: Partial<HealthLog>) {
     onChange({ ...value, ...partial })
+  }
+
+  function patchFlag(index: number, flagValue: boolean | undefined) {
+    const next = [...value.customFlags]
+    next[index] = flagValue
+    patch({ customFlags: next })
   }
 
   return (
@@ -100,25 +106,16 @@ export function HealthLogSection({ value, prevValue, onChange, medicationEnabled
         prevValue={prevValue?.moodScore}
         onChange={(v) => patch({ moodScore: v })}
       />
-      <YesNoInput
-        label="朝食有無"
-        value={value.breakfastEaten}
-        prevValue={prevValue?.breakfastEaten}
-        onChange={(v) => patch({ breakfastEaten: v })}
-      />
-      <YesNoInput
-        label="飲酒有無"
-        value={value.alcoholConsumed}
-        prevValue={prevValue?.alcoholConsumed}
-        onChange={(v) => patch({ alcoholConsumed: v })}
-      />
-      {medicationEnabled && (
-        <YesNoInput
-          label="服薬有無"
-          value={value.medicationTaken}
-          prevValue={prevValue?.medicationTaken}
-          onChange={(v) => patch({ medicationTaken: v })}
-        />
+      {customFlagLabels.map((flag, i) =>
+        flag.visible && flag.label.trim() !== '' ? (
+          <YesNoInput
+            key={i}
+            label={flag.label}
+            value={value.customFlags[i]}
+            prevValue={prevValue?.customFlags?.[i]}
+            onChange={(v) => patchFlag(i, v)}
+          />
+        ) : null,
       )}
     </div>
   )

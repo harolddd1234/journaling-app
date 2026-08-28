@@ -16,9 +16,7 @@ export async function saveDailyPage(
     sleepQuality?: number
     morningCondition?: number
     motivation?: number
-    breakfastEaten?: boolean
-    alcoholConsumed?: boolean
-    medicationTaken?: boolean
+    customFlags?: (boolean | undefined)[]
     bedTime?: string
     wakeTime?: string
     activityStartMinutes?: number
@@ -27,6 +25,7 @@ export async function saveDailyPage(
   const highlight = data.highlight.trim()
   const gratitudeNotes = data.gratitudeNotes ?? []
   const storyEntries = (data.storyEntries ?? []).map((s) => s.trim()).filter((s) => s !== '')
+  const customFlags = data.customFlags ?? []
   const isEmpty =
     highlight === '' &&
     gratitudeNotes.length === 0 &&
@@ -35,9 +34,7 @@ export async function saveDailyPage(
     data.sleepQuality === undefined &&
     data.morningCondition === undefined &&
     data.motivation === undefined &&
-    data.breakfastEaten === undefined &&
-    data.alcoholConsumed === undefined &&
-    data.medicationTaken === undefined &&
+    customFlags.every((f) => f === undefined) &&
     data.bedTime === undefined &&
     data.wakeTime === undefined &&
     data.activityStartMinutes === undefined
@@ -56,14 +53,19 @@ export async function saveDailyPage(
     sleepQuality: data.sleepQuality,
     morningCondition: data.morningCondition,
     motivation: data.motivation,
-    breakfastEaten: data.breakfastEaten,
-    alcoholConsumed: data.alcoholConsumed,
-    medicationTaken: data.medicationTaken,
+    customFlags: customFlags.some((f) => f !== undefined) ? customFlags : undefined,
     bedTime: data.bedTime,
     wakeTime: data.wakeTime,
     activityStartMinutes: data.activityStartMinutes,
     updatedAt: new Date().toISOString(),
   }
+  // Note: this is a whole-record overwrite, not a merge. A save queued from a
+  // stale in-memory HealthLog (e.g. another browser tab open on this date)
+  // can resurrect a customFlags value just cleared by renameCustomFlag in
+  // the same window as this save. This mirrors the app's existing
+  // single-writer-per-record assumption (no multi-tab sync anywhere else
+  // either) and is unreachable within one tab, since navigating to Settings
+  // unmounts DailyPage and flushes its pending save first.
   await db.dailyPages.put(record)
 }
 

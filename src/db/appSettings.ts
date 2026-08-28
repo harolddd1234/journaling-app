@@ -4,8 +4,11 @@ import {
   HABIT_LIMIT_MAX,
   IMPROVEMENT_METRICS_LIMIT_DEFAULT,
   IMPROVEMENT_METRICS_LIMIT_MAX,
+  SLEEP_BEDTIME_THRESHOLD_DEFAULT,
+  SLEEP_WAKETIME_THRESHOLD_DEFAULT,
 } from '@/lib/constants'
-import type { AppSettingsRecord } from './types'
+import { normalizeCustomFlagLabels } from '@/lib/customFlags'
+import type { AppSettingsRecord, CustomFlagLabel } from './types'
 
 const SETTINGS_ID = 'app' as const
 
@@ -13,7 +16,9 @@ const DEFAULT_SETTINGS: Omit<AppSettingsRecord, 'updatedAt'> = {
   id: SETTINGS_ID,
   habitTrackerLimit: HABIT_LIMIT_DEFAULT,
   improvementMetricsLimit: IMPROVEMENT_METRICS_LIMIT_DEFAULT,
-  medicationTrackingEnabled: true,
+  customFlagLabels: normalizeCustomFlagLabels(undefined),
+  sleepBedTimeThreshold: SLEEP_BEDTIME_THRESHOLD_DEFAULT,
+  sleepWakeTimeThreshold: SLEEP_WAKETIME_THRESHOLD_DEFAULT,
 }
 
 function clamp(n: number, max: number): number {
@@ -22,15 +27,60 @@ function clamp(n: number, max: number): number {
 
 export async function getAppSettings(): Promise<AppSettingsRecord> {
   const record = await db.appSettings.get(SETTINGS_ID)
-  return record ?? { ...DEFAULT_SETTINGS, updatedAt: new Date(0).toISOString() }
+  if (record === undefined) return { ...DEFAULT_SETTINGS, updatedAt: new Date(0).toISOString() }
+  return { ...record, customFlagLabels: normalizeCustomFlagLabels(record.customFlagLabels) }
 }
 
 export async function updateAppSettings(
-  patch: Partial<Omit<AppSettingsRecord, 'id' | 'updatedAt'>>,
+  patch: Partial<Omit<AppSettingsRecord, 'id' | 'updatedAt' | 'customFlagLabels'>>,
 ): Promise<void> {
   const current = await getAppSettings()
   const next: AppSettingsRecord = { ...current, ...patch, updatedAt: new Date().toISOString() }
   next.habitTrackerLimit = clamp(next.habitTrackerLimit, HABIT_LIMIT_MAX)
   next.improvementMetricsLimit = clamp(next.improvementMetricsLimit, IMPROVEMENT_METRICS_LIMIT_MAX)
   await db.appSettings.put(next)
+}
+
+// Non-destructive per-slot visibility toggle. Unlike renameCustomFlag below,
+// this never touches dailyPages data, so it can be applied instantly on
+// click without a confirmation step.
+export async function setCustomFlagFlags(
+  slotIndex: number,
+  patch: Partial<Pick<CustomFlagLabel, 'visible'>>,
+): Promise<void> {
+  const current = await getAppSettings()
+  const labels = [...current.customFlagLabels]
+  labels[slotIndex] = { ...labels[slotIndex], ...patch }
+  await db.appSettings.put({ ...current, customFlagLabels: labels, updatedAt: new Date().toISOString() })
+}
+
+// How many daily records currently hold a value for this slot. Used to decide
+// whether the destructive-change confirmation dialog is needed before a
+// label edit, and to tell the user how much data is at stake.
+export async function countCustomFlagEntries(slotIndex: number): Promise<number> {
+  return db.dailyPages.filter((r) => r.customFlags?.[slotIndex] !== undefined).count()
+}
+
+// Renames a slot's label, optionally clearing every day's stored value for
+// that slot. Both writes happen in one transaction so a rename can't succeed
+// while leaving stale/half-cleared data (or vice versa) if something fails
+// partway through.
+export async function renameCustomFlag(slotIndex: number, label: string, clearData: boolean): Promise<void> {
+  const trimmed = label.trim()
+  await db.transaction('rw', db.appSettings, db.dailyPages, async () => {
+    const current = await getAppSettings()
+    const labels = [...current.customFlagLabels]
+    const wasEmpty = labels[slotIndex].label.trim() === ''
+    const nextVisible = trimmed === '' ? false : wasEmpty ? true : labels[slotIndex].visible
+    labels[slotIndex] = { ...labels[slotIndex], label: trimmed, visible: nextVisible }
+    await db.appSettings.put({ ...current, customFlagLabels: labels, updatedAt: new Date().toISOString() })
+
+    if (clearData) {
+      await db.dailyPages.toCollection().modify((record) => {
+        if (record.customFlags && record.customFlags[slotIndex] !== undefined) {
+          record.customFlags[slotIndex] = undefined
+        }
+      })
+    }
+  })
 }

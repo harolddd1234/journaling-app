@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { getDailyPage, saveDailyPage } from '@/db/dailyPages'
 import { getAppSettings } from '@/db/appSettings'
 import { addDays } from '@/lib/date'
+import { normalizeCustomFlagLabels, normalizeCustomFlags } from '@/lib/customFlags'
 import type { DailyPageRecord, HealthLog } from '@/db/types'
 import { HighlightInput } from './HighlightInput'
 import { GratitudeSection } from './GratitudeSection'
@@ -14,9 +15,7 @@ const EMPTY_HEALTH_LOG: HealthLog = {
   sleepQuality: undefined,
   morningCondition: undefined,
   motivation: undefined,
-  breakfastEaten: undefined,
-  alcoholConsumed: undefined,
-  medicationTaken: undefined,
+  customFlags: normalizeCustomFlags(undefined),
   bedTime: undefined,
   wakeTime: undefined,
   activityStartMinutes: undefined,
@@ -52,9 +51,7 @@ function withPrevFallback(today: DailyPageRecord | undefined, prev: DailyPageRec
     sleepQuality: today?.sleepQuality,
     morningCondition: today?.morningCondition,
     motivation: today?.motivation,
-    breakfastEaten: today?.breakfastEaten,
-    alcoholConsumed: today?.alcoholConsumed,
-    medicationTaken: today?.medicationTaken,
+    customFlags: normalizeCustomFlags(today?.customFlags),
     bedTime: today?.bedTime ?? prev?.bedTime,
     wakeTime: today?.wakeTime ?? prev?.wakeTime,
     activityStartMinutes: today?.activityStartMinutes,
@@ -77,7 +74,7 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
   const [healthLogOpen, setHealthLogOpen] = useState(false)
   const [saveStatus, setSaveStatus] = useState<'idle' | 'pending' | 'saved'>('idle')
   const appSettings = useLiveQuery(() => getAppSettings(), [])
-  const medicationEnabled = appSettings?.medicationTrackingEnabled ?? true
+  const customFlagLabels = appSettings?.customFlagLabels ?? normalizeCustomFlagLabels(undefined)
 
   // Skips the autosave effect's very first run right after a fetch populates
   // state, so loading a day's existing content doesn't immediately re-save it.
@@ -101,9 +98,7 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
       sleepQuality: pending.healthLog.sleepQuality,
       morningCondition: pending.healthLog.morningCondition,
       motivation: pending.healthLog.motivation,
-      breakfastEaten: pending.healthLog.breakfastEaten,
-      alcoholConsumed: pending.healthLog.alcoholConsumed,
-      medicationTaken: pending.healthLog.medicationTaken,
+      customFlags: pending.healthLog.customFlags,
       bedTime: pending.healthLog.bedTime,
       wakeTime: pending.healthLog.wakeTime,
       activityStartMinutes: pending.healthLog.activityStartMinutes,
@@ -214,7 +209,7 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
               value={healthLog}
               prevValue={prevHealthLog}
               onChange={setHealthLog}
-              medicationEnabled={medicationEnabled}
+              customFlagLabels={customFlagLabels}
             />
           </div>
         )}

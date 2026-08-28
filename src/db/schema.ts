@@ -2,12 +2,14 @@ import Dexie, { type Table } from 'dexie'
 import type {
   ApiKeySettingsRecord,
   AppSettingsRecord,
+  CustomFlagLabel,
   DailyPageRecord,
   HabitRecord,
   HabitResultRecord,
   MonthlyPageRecord,
   ReviewInsightRecord,
 } from './types'
+import { HABIT_LIMIT_DEFAULT, IMPROVEMENT_METRICS_LIMIT_DEFAULT } from '@/lib/constants'
 
 export class JournalDB extends Dexie {
   habits!: Table<HabitRecord, string>
@@ -49,6 +51,65 @@ export class JournalDB extends Dexie {
     this.version(4).stores({
       appSettings: 'id',
     })
+    // breakfastEaten/alcoholConsumed/medicationTaken (3 fixed boolean fields)
+    // -> customFlags[0..4] (5-slot generalized array) so labels/visibility
+    // become user-editable. medicationTrackingEnabled folds into
+    // customFlagLabels[2].visible so there is a single source of truth for
+    // "is this flag shown", not two separately-toggled settings.
+    this.version(5)
+      .stores({})
+      .upgrade(async (tx) => {
+        await tx
+          .table('dailyPages')
+          .toCollection()
+          .modify((record: Record<string, unknown>) => {
+            const flags: (boolean | undefined)[] = [
+              record.breakfastEaten as boolean | undefined,
+              record.alcoholConsumed as boolean | undefined,
+              record.medicationTaken as boolean | undefined,
+              undefined,
+              undefined,
+            ]
+            if (flags.some((f) => f !== undefined)) {
+              record.customFlags = flags
+            }
+            delete record.breakfastEaten
+            delete record.alcoholConsumed
+            delete record.medicationTaken
+          })
+
+        const appSettingsTable = tx.table('appSettings')
+        const existing = await appSettingsTable.get('app')
+        const medicationTrackingEnabled =
+          existing?.medicationTrackingEnabled !== undefined ? existing.medicationTrackingEnabled !== false : true
+        const customFlagLabels: CustomFlagLabel[] = [
+          { label: '朝食有無', visible: true },
+          { label: '飲酒有無', visible: true },
+          { label: '服薬有無', visible: medicationTrackingEnabled },
+          { label: '', visible: false },
+          { label: '', visible: false },
+        ]
+        // dailyPages above may have just gained customFlags data even if this
+        // user never opened the settings screen (no appSettings row yet) -
+        // without creating a row here, that data would have no label/visible
+        // state to attach to and would silently disappear from the UI.
+        const base: Omit<AppSettingsRecord, 'customFlagLabels' | 'updatedAt'> = existing
+          ? {
+              id: 'app',
+              habitTrackerLimit: existing.habitTrackerLimit ?? HABIT_LIMIT_DEFAULT,
+              improvementMetricsLimit: existing.improvementMetricsLimit ?? IMPROVEMENT_METRICS_LIMIT_DEFAULT,
+              sleepBedTimeThreshold: existing.sleepBedTimeThreshold ?? '00:00',
+              sleepWakeTimeThreshold: existing.sleepWakeTimeThreshold ?? '07:00',
+            }
+          : {
+              id: 'app',
+              habitTrackerLimit: HABIT_LIMIT_DEFAULT,
+              improvementMetricsLimit: IMPROVEMENT_METRICS_LIMIT_DEFAULT,
+              sleepBedTimeThreshold: '00:00',
+              sleepWakeTimeThreshold: '07:00',
+            }
+        await appSettingsTable.put({ ...base, customFlagLabels, updatedAt: new Date().toISOString() })
+      })
   }
 }
 
