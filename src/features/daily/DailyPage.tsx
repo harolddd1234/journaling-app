@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { getDailyPage, saveDailyPage } from '@/db/dailyPages'
 import { getAppSettings } from '@/db/appSettings'
@@ -20,7 +20,9 @@ const EMPTY_HEALTH_LOG: HealthLog = {
   wakeTime: undefined,
   activityStartMinutes: undefined,
 }
-const AUTOSAVE_DELAY_MS = 600
+// 旧600ms。IMEの変換確定への干渉と保存負荷を下げるため延長した。伸ばした
+// ぶんの取りこぼしは、下の pagehide / visibilitychange=hidden での flush で補う。
+const AUTOSAVE_DELAY_MS = 1500
 
 interface DailyPageProps {
   date: string
@@ -74,13 +76,29 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
   const [healthLogOpen, setHealthLogOpen] = useState(false)
   const [saveStatus, setSaveStatus] = useState<'idle' | 'pending' | 'saved'>('idle')
   const appSettings = useLiveQuery(() => getAppSettings(), [])
-  const customFlagLabels = appSettings?.customFlagLabels ?? normalizeCustomFlagLabels(undefined)
+  // Stable reference unless appSettings actually changes, so the memoized
+  // HealthLogSection doesn't re-render on every keystroke elsewhere (the
+  // `?? normalize(undefined)` fallback would otherwise be a fresh array each render).
+  const customFlagLabels = useMemo(
+    () => appSettings?.customFlagLabels ?? normalizeCustomFlagLabels(undefined),
+    [appSettings],
+  )
 
   // Skips the autosave effect's very first run right after a fetch populates
   // state, so loading a day's existing content doesn't immediately re-save it.
   const skipNextSaveRef = useRef(true)
   const pendingSaveRef = useRef<PendingSave | null>(null)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // True between compositionstart and compositionend of any text field in this
+  // page (IME conversion in progress). While true we don't arm the autosave
+  // timer, so a save + re-render can't land mid-composition and force-commit
+  // the candidate on some Android/IME setups.
+  const isComposingRef = useRef(false)
+
+  function scheduleSave() {
+    if (timerRef.current !== null) clearTimeout(timerRef.current)
+    timerRef.current = setTimeout(flush, AUTOSAVE_DELAY_MS)
+  }
 
   function flush() {
     if (timerRef.current !== null) {
@@ -138,17 +156,57 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
       return
     }
     pendingSaveRef.current = { date, highlight, gratitudeNotes, storyEntries, healthLog }
+    // Immediate, regardless of the debounce: the user should see "保存中…" the
+    // moment they type. Re-setting the same value is a no-op re-render.
     setSaveStatus('pending')
-    if (timerRef.current !== null) clearTimeout(timerRef.current)
-    timerRef.current = setTimeout(flush, AUTOSAVE_DELAY_MS)
+    // Don't start the timer while an IME composition is active. compositionend
+    // is normally followed by a final onChange, which re-runs this effect and
+    // arms the timer then; endComposition() below is the fallback if it isn't.
+    if (isComposingRef.current) return
+    scheduleSave()
   }, [date, highlight, gratitudeNotes, storyEntries, healthLog, loaded])
+
+  // Debounce delay is long enough that closing the tab, an OS tab discard, or
+  // the PWA autoUpdate reload could drop the last edit. flush() on the way out.
+  useEffect(() => {
+    function handlePageHide() {
+      flush()
+    }
+    function handleVisibility() {
+      if (document.visibilityState === 'hidden') flush()
+    }
+    window.addEventListener('pagehide', handlePageHide)
+    document.addEventListener('visibilitychange', handleVisibility)
+    return () => {
+      window.removeEventListener('pagehide', handlePageHide)
+      document.removeEventListener('visibilitychange', handleVisibility)
+    }
+  }, [])
+
+  function handleCompositionStart() {
+    isComposingRef.current = true
+  }
+
+  // Fires on compositionend and on blur (focus moving to another field can
+  // swallow compositionend). Clearing the flag on blur too keeps it from
+  // sticking true and silently freezing autosave for the rest of the visit.
+  function endComposition() {
+    if (!isComposingRef.current) return
+    isComposingRef.current = false
+    if (pendingSaveRef.current !== null) scheduleSave()
+  }
 
   if (!loaded) {
     return <p className="p-4 text-sm text-neutral-500">読み込み中...</p>
   }
 
   return (
-    <div className="space-y-6 p-4">
+    <div
+      className="space-y-6 p-4"
+      onCompositionStart={handleCompositionStart}
+      onCompositionEnd={endComposition}
+      onBlur={endComposition}
+    >
       <header className="flex items-center justify-between">
         <button type="button" onClick={() => onChangeDate(addDays(date, -1))} aria-label="前の日">
           ←

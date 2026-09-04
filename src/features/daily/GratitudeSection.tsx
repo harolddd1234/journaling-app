@@ -1,3 +1,5 @@
+import { memo } from 'react'
+
 interface GratitudeSectionProps {
   value: string[]
   onChange: (value: string[]) => void
@@ -13,7 +15,9 @@ function toItems(text: string): string[] {
   return text.split('\n')
 }
 
-export function GratitudeSection({ value, onChange }: GratitudeSectionProps) {
+// memo: keeps a save-status re-render of DailyPage from re-rendering this
+// textarea (see HighlightInput for the IME rationale).
+export const GratitudeSection = memo(function GratitudeSection({ value, onChange }: GratitudeSectionProps) {
   return (
     <div className="space-y-1">
       <h2 className="text-sm font-medium text-neutral-500">感謝日記（任意、未入力でも保存できます）</h2>
@@ -29,4 +33,4 @@ export function GratitudeSection({ value, onChange }: GratitudeSectionProps) {
       />
     </div>
   )
-}
+})

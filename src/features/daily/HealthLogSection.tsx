@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import type { CustomFlagLabel, HealthLog } from '@/db/types'
 import { ScoreInput } from './ScoreInput'
 import { YesNoInput } from './YesNoInput'
@@ -14,7 +15,15 @@ function clampMinutes(n: number): number {
   return Math.min(99, Math.max(0, Math.round(n)))
 }
 
-export function HealthLogSection({ value, prevValue, onChange, customFlagLabels }: HealthLogSectionProps) {
+// memo: no IME text fields here (time/number/score buttons), but this keeps a
+// save-status re-render of DailyPage from re-rendering the whole section.
+// Relies on DailyPage passing a memoized `customFlagLabels`.
+export const HealthLogSection = memo(function HealthLogSection({
+  value,
+  prevValue,
+  onChange,
+  customFlagLabels,
+}: HealthLogSectionProps) {
   function patch(partial: Partial<HealthLog>) {
     onChange({ ...value, ...partial })
   }
@@ -119,4 +128,4 @@ export function HealthLogSection({ value, prevValue, onChange, customFlagLabels 
       )}
     </div>
   )
-}
+})

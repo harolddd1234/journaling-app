@@ -16,11 +16,14 @@ type ScoreKey = 'moodScore' | 'sleepQuality' | 'morningCondition' | 'motivation'
 type SleepMode = 'duration' | 'range'
 type ScoreMode = 'bar' | 'line'
 
+// label は表示用のみ。順序・呼称は日次入力側（HealthLogSection）に統一する。
+// key は DB のフィールド名で、moodScore の表示ラベルは入力側に合わせて
+// 「1日の満足度」（旧「気分」）。
 const SCORE_ROWS: { label: string; key: ScoreKey }[] = [
-  { label: '気分', key: 'moodScore' },
   { label: '睡眠の質', key: 'sleepQuality' },
-  { label: '起床時体調', key: 'morningCondition' },
-  { label: 'やる気', key: 'motivation' },
+  { label: '起床時の体調', key: 'morningCondition' },
+  { label: 'やる気・意欲', key: 'motivation' },
+  { label: '1日の満足度', key: 'moodScore' },
 ]
 
 // 睡眠時間モード: 0-10時間を100%としてバー幅を表現
@@ -165,6 +168,16 @@ export function HealthLogSummary() {
   const bedThresholdLeft = windowPositionPct(bedThresholdMinutes)
   const wakeThresholdLeft = windowPositionPct(wakeThresholdMinutes)
 
+  // 睡眠セクション見出しの直下に出す目標値（2段目・淡色）。閾値が無効
+  // （入眠目標＝起床目標）なとき、および appSettings 未ロード中（既定値での
+  // チラつき回避）は出さない。
+  const sleepHint =
+    appSettings === undefined || thresholdDurationMinutes === null
+      ? null
+      : sleepMode === 'duration'
+        ? `目標 ${formatHours(thresholdDurationMinutes)}`
+        : `目標 ${appSettings.sleepBedTimeThreshold}-${appSettings.sleepWakeTimeThreshold}`
+
   const today = todayStr()
   const dates = Array.from({ length: DAYS }, (_, i) => addDays(today, -(DAYS - 1 - i)))
   const pagesByDate = new Map<string, DailyPageRecord>(recentPages.map((p) => [p.date, p]))
@@ -172,11 +185,14 @@ export function HealthLogSummary() {
   return (
     <div className="space-y-3 rounded border border-neutral-200 p-3 dark:border-neutral-800">
       <div className="space-y-1">
-        <div className="flex items-center justify-between">
-          <h3 className="text-xs font-medium text-neutral-500">
-            {sleepMode === 'duration' ? '睡眠時間' : '就寝・起床時刻'}
-          </h3>
-          <div className="flex gap-1">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <h3 className="text-xs font-medium text-neutral-500">
+              {sleepMode === 'duration' ? '睡眠時間' : '就寝・起床時刻'}
+            </h3>
+            {sleepHint !== null && <p className="text-[10px] leading-tight text-neutral-400">{sleepHint}</p>}
+          </div>
+          <div className="flex shrink-0 gap-1">
             <ModeButton active={sleepMode === 'duration'} label="睡眠時間で表示" onClick={() => setSleepMode('duration')}>
               ⏱
             </ModeButton>
@@ -263,7 +279,7 @@ export function HealthLogSummary() {
 
       <div className="space-y-1 border-t border-neutral-200 pt-2 dark:border-neutral-800">
         <div className="flex items-center justify-between">
-          <h2 className="text-xs font-medium text-neutral-500">体調ログ(直近7日)</h2>
+          <h2 className="text-xs font-medium text-neutral-500">体調ログ</h2>
           <div className="flex gap-1">
             <ModeButton active={scoreMode === 'bar'} label="バー表示" onClick={() => setScoreMode('bar')}>
               📊
@@ -274,7 +290,7 @@ export function HealthLogSummary() {
           </div>
         </div>
 
-        <div className="grid grid-cols-[4.5rem_repeat(7,1fr)] items-center gap-x-1 gap-y-1 text-center text-sm">
+        <div className="grid grid-cols-[5.5rem_repeat(7,1fr)] items-center gap-x-1 gap-y-1 text-center text-sm">
           <span />
           {dates.map((date) => (
             <span key={date} className="text-xs text-neutral-400">
@@ -284,7 +300,9 @@ export function HealthLogSummary() {
 
           {SCORE_ROWS.map((row) => (
             <Fragment key={row.key}>
-              <span className="text-left text-xs text-neutral-500">{row.label}</span>
+              <span className="text-left text-[10px] leading-tight whitespace-nowrap text-neutral-500">
+                {row.label}
+              </span>
               {scoreMode === 'bar' ? (
                 dates.map((date) => {
                   const value = pagesByDate.get(date)?.[row.key]
@@ -334,7 +352,7 @@ export function HealthLogSummary() {
 
           {visibleFlagRows.map(({ flag, index }) => (
             <Fragment key={index}>
-              <span className="text-left text-xs text-neutral-500">{flag.label}</span>
+              <span className="text-left text-[10px] leading-tight text-neutral-500">{flag.label}</span>
               {dates.map((date) => {
                 const value = pagesByDate.get(date)?.customFlags?.[index]
                 const symbol = value === true ? '〇' : value === false ? '×' : '‐'

@@ -1,9 +1,13 @@
+import { memo } from 'react'
+
 interface StorySectionProps {
   value: string[]
   onChange: (value: string[]) => void
 }
 
-export function StorySection({ value, onChange }: StorySectionProps) {
+// memo: keeps a save-status re-render of DailyPage from re-rendering these
+// textareas (see HighlightInput for the IME rationale).
+export const StorySection = memo(function StorySection({ value, onChange }: StorySectionProps) {
   // Always end with an editable spot to write into: if a save cycle strips
   // trailing blanks (see saveDailyPage), this keeps the "add a fresh box"
   // affordance from disappearing out from under the user.
@@ -55,4 +59,4 @@ export function StorySection({ value, onChange }: StorySectionProps) {
       </button>
     </div>
   )
-}
+})

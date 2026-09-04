@@ -1,9 +1,14 @@
+import { memo } from 'react'
+
 interface HighlightInputProps {
   value: string
   onChange: (value: string) => void
 }
 
-export function HighlightInput({ value, onChange }: HighlightInputProps) {
+// memo: a save completing elsewhere (setSaveStatus('saved')) re-renders DailyPage;
+// without this that would re-apply `value` to the controlled input and can
+// force-commit an in-progress IME candidate on some setups.
+export const HighlightInput = memo(function HighlightInput({ value, onChange }: HighlightInputProps) {
   return (
     <div className="space-y-1">
       <label htmlFor="highlight" className="text-sm font-medium text-neutral-500">
@@ -19,4 +24,4 @@ export function HighlightInput({ value, onChange }: HighlightInputProps) {
       />
     </div>
   )
-}
+})

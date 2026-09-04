@@ -10,7 +10,10 @@ export function useSoftReminderBanner() {
   useEffect(() => {
     async function check() {
       const days = await getDaysSinceLastHighlight(todayStr())
-      setVisible(days !== null && days >= REMINDER_THRESHOLD_DAYS)
+      // days は最終ハイライトからの経過日数。表示日（今日）を1日ぶん差し引いて
+      // から比較することで、当日＋前日だけの未記録では出さない（翌日まとめ書き
+      // 運用の常時1日ラグを許容する）。
+      setVisible(days !== null && days - 1 >= REMINDER_THRESHOLD_DAYS)
     }
 
     void check()
