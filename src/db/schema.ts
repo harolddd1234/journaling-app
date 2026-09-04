@@ -6,6 +6,7 @@ import type {
   DailyPageRecord,
   HabitRecord,
   HabitResultRecord,
+  ImportSnapshotRecord,
   MonthlyPageRecord,
   ReviewInsightRecord,
 } from './types'
@@ -19,6 +20,7 @@ export class JournalDB extends Dexie {
   reviewInsights!: Table<ReviewInsightRecord, string>
   apiKeySettings!: Table<ApiKeySettingsRecord, string>
   appSettings!: Table<AppSettingsRecord, string>
+  _importSnapshots!: Table<ImportSnapshotRecord, number>
 
   constructor() {
     super('journaling-app-db')
@@ -110,6 +112,13 @@ export class JournalDB extends Dexie {
             }
         await appSettingsTable.put({ ...base, customFlagLabels, updatedAt: new Date().toISOString() })
       })
+    // Adds the _importSnapshots store used by the data-import feature to keep
+    // a pre-import backup of the whole DB. No data transform on existing
+    // stores, so .stores() only declares the new table. db.verno becomes 6,
+    // which is also what the exporter stamps as schemaVersion.
+    this.version(6).stores({
+      _importSnapshots: '++id, createdAt',
+    })
   }
 }
 

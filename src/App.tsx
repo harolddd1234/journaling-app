@@ -10,9 +10,10 @@ import { MonthlyPage } from '@/features/monthly/MonthlyPage'
 import { DailyPage } from '@/features/daily/DailyPage'
 import { HabitSettingsForm } from '@/features/settings/HabitSettingsForm'
 import { AppSettingsForm } from '@/features/settings/AppSettingsForm'
+import { ImportDataView } from '@/features/importData/ImportDataView'
 import { WeeklyReviewPage } from '@/features/weeklyReview/WeeklyReviewPage'
 
-type View = 'monthly' | 'daily' | 'settings' | 'appSettings' | 'weeklyReview'
+type View = 'monthly' | 'daily' | 'settings' | 'appSettings' | 'weeklyReview' | 'import'
 
 function App() {
   const [view, setView] = useState<View>('monthly')
@@ -79,7 +80,11 @@ function App() {
         <HabitSettingsForm onBack={() => setView('monthly')} onOpenAppSettings={() => setView('appSettings')} />
       )}
 
-      {view === 'appSettings' && <AppSettingsForm onBack={() => setView('monthly')} />}
+      {view === 'appSettings' && (
+        <AppSettingsForm onBack={() => setView('monthly')} onOpenImport={() => setView('import')} />
+      )}
+
+      {view === 'import' && <ImportDataView onBack={() => setView('appSettings')} />}
 
       {view === 'weeklyReview' && (
         <WeeklyReviewPage

@@ -1,0 +1,486 @@
+import { HABIT_LIMIT_MAX, IMPROVEMENT_METRICS_LIMIT_MAX } from '@/lib/constants'
+import { normalizeCustomFlagLabels, normalizeCustomFlags } from '@/lib/customFlags'
+import { EXPORT_TABLE_NAMES } from '@/db/export'
+import type { ExportData, ExportTableName } from '@/db/export'
+import type {
+  AppSettingsRecord,
+  CustomFlagLabel,
+  DailyPageRecord,
+  GoalItem,
+  HabitRecord,
+  HabitResultRecord,
+  ImprovementMetric,
+  MonthlyPageRecord,
+  ReviewInsightRecord,
+} from '@/db/types'
+
+// A backup file larger than this is refused before we ever hand it to
+// JSON.parse: multi-MB parses block the main thread and can crash the tab on
+// weaker phones. Real backups are tens of KB to low single-digit MB.
+export const MAX_IMPORT_FILE_BYTES = 30 * 1024 * 1024
+
+export type ImportFileErrorKind = 'too-large' | 'parse' | 'shape' | 'version-newer' | 'validation'
+
+// The only data shape the app ever exported before the versioned envelope
+// existed (export.ts shipped at Dexie version 5). A file with no
+// schemaVersion is therefore treated as v5 and run through the same shape
+// migration as any other older backup.
+export const LEGACY_SCHEMA_VERSION = 5
+
+export class ImportFileError extends Error {
+  kind: ImportFileErrorKind
+  constructor(kind: ImportFileErrorKind, message: string) {
+    super(message)
+    this.name = 'ImportFileError'
+    this.kind = kind
+  }
+}
+
+export interface ParsedImport {
+  data: ExportData
+  sourceSchemaVersion: number
+  exportedAt: string | null
+  counts: Record<ExportTableName, number>
+  /** Non-fatal repairs made during validation (e.g. records skipped). */
+  warnings: string[]
+}
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+const MONTH_RE = /^\d{4}-\d{2}$/
+const TIME_RE = /^\d{2}:\d{2}$/
+
+// --- low-level coercion helpers -------------------------------------------------
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v)
+}
+
+function fail(message: string): never {
+  throw new ImportFileError('validation', message)
+}
+
+function reqObject(v: unknown, loc: string): Record<string, unknown> {
+  if (!isPlainObject(v)) fail(`${loc} がオブジェクトではありません`)
+  return v as Record<string, unknown>
+}
+
+function reqNonEmptyString(v: unknown, loc: string): string {
+  if (typeof v !== 'string' || v.trim() === '') fail(`${loc} が空か文字列ではありません`)
+  return v
+}
+
+function optString(v: unknown, loc: string, fallback = ''): string {
+  if (v == null) return fallback
+  if (typeof v === 'string') return v
+  if (typeof v === 'number' || typeof v === 'boolean') return String(v)
+  fail(`${loc} が文字列ではありません`)
+}
+
+function optStringArray(v: unknown): string[] {
+  if (!Array.isArray(v)) return []
+  return v.filter((x): x is string => typeof x === 'string')
+}
+
+function optBool(v: unknown, fallback = false): boolean {
+  return typeof v === 'boolean' ? v : fallback
+}
+
+// Score fields are 1-5. Out-of-range or non-numeric values drop the field
+// rather than aborting the whole import (the record is still usable).
+function optScore(v: unknown): number | undefined {
+  if (v == null) return undefined
+  if (typeof v !== 'number' || !Number.isFinite(v)) return undefined
+  const r = Math.round(v)
+  return r < 1 || r > 5 ? undefined : r
+}
+
+function optMinutes(v: unknown): number | undefined {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return undefined
+  return Math.min(99, Math.max(0, Math.round(v)))
+}
+
+function optTime(v: unknown): string | undefined {
+  return typeof v === 'string' && TIME_RE.test(v) ? v : undefined
+}
+
+function clampLimit(v: unknown, max: number, fallback: number): number {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return fallback
+  return Math.min(max, Math.max(1, Math.round(v)))
+}
+
+function coerceFlagArray(v: unknown): (boolean | undefined)[] {
+  const src = Array.isArray(v) ? v : []
+  return normalizeCustomFlags(src.map((x) => (typeof x === 'boolean' ? x : undefined)))
+}
+
+// --- shape migration (source schemaVersion -> current) ------------------------
+
+// Mirrors the data transforms schema.ts runs in version(3) and version(5), so
+// a backup taken from an older DB can still be applied. Operates on loose
+// records before per-field validation. In practice the exporter has only ever
+// existed at data shape 5, so this is defensive.
+function migrateRows(data: RawTables, fromVersion: number): RawTables {
+  let daily = data.dailyPages
+  const settings = data.appSettings
+
+  if (fromVersion < 3) {
+    daily = daily.map((r) => {
+      const rec = { ...r }
+      const note = typeof rec.storyNote === 'string' ? rec.storyNote.trim() : ''
+      rec.storyEntries = note === '' ? [] : [note]
+      delete rec.storyNote
+      return rec
+    })
+  }
+
+  if (fromVersion < 5) {
+    daily = daily.map((r) => {
+      const rec = { ...r }
+      const flags = [rec.breakfastEaten, rec.alcoholConsumed, rec.medicationTaken, undefined, undefined]
+      if (flags.some((f) => f !== undefined)) {
+        rec.customFlags = flags.map((f) => (typeof f === 'boolean' ? f : undefined))
+      }
+      delete rec.breakfastEaten
+      delete rec.alcoholConsumed
+      delete rec.medicationTaken
+      return rec
+    })
+  }
+
+  return { ...data, dailyPages: daily, appSettings: settings }
+}
+
+// --- per-table validation ----------------------------------------------------
+
+function validateHabit(raw: unknown, i: number): HabitRecord {
+  const o = reqObject(raw, `habits[${i}]`)
+  return {
+    habitId: reqNonEmptyString(o.habitId, `habits[${i}].habitId`),
+    sortOrder: typeof o.sortOrder === 'number' && Number.isFinite(o.sortOrder) ? Math.round(o.sortOrder) : 0,
+    name: optString(o.name, `habits[${i}].name`),
+    category: optString(o.category, `habits[${i}].category`),
+    attackCriteria: optString(o.attackCriteria, `habits[${i}].attackCriteria`),
+    defenseCriteria: optString(o.defenseCriteria, `habits[${i}].defenseCriteria`),
+    active: optBool(o.active),
+  }
+}
+
+function validateGoalItem(raw: unknown, loc: string): GoalItem {
+  const o = reqObject(raw, loc)
+  return { id: reqNonEmptyString(o.id, `${loc}.id`), text: optString(o.text, `${loc}.text`) }
+}
+
+function validateMetric(raw: unknown, loc: string): ImprovementMetric {
+  const o = reqObject(raw, loc)
+  return {
+    id: reqNonEmptyString(o.id, `${loc}.id`),
+    label: optString(o.label, `${loc}.label`),
+    value: optString(o.value, `${loc}.value`),
+  }
+}
+
+function validateMonthlyPage(raw: unknown, i: number): MonthlyPageRecord {
+  const o = reqObject(raw, `monthlyPages[${i}]`)
+  const monthId = reqNonEmptyString(o.monthId, `monthlyPages[${i}].monthId`)
+  if (!MONTH_RE.test(monthId)) fail(`monthlyPages[${i}].monthId の形式が不正です (${monthId})`)
+  const goals = Array.isArray(o.goals) ? o.goals.map((g, j) => validateGoalItem(g, `monthlyPages[${i}].goals[${j}]`)) : []
+  const goalIds = new Set(goals.map((g) => g.id))
+  const topGoalIds = optStringArray(o.topGoalIds).filter((id) => goalIds.has(id))
+  const improvementMetrics = Array.isArray(o.improvementMetrics)
+    ? o.improvementMetrics.map((m, j) => validateMetric(m, `monthlyPages[${i}].improvementMetrics[${j}]`))
+    : []
+  return {
+    monthId,
+    goals,
+    topGoalIds,
+    improvementMetrics,
+    updatedAt: optString(o.updatedAt, `monthlyPages[${i}].updatedAt`, new Date().toISOString()),
+  }
+}
+
+function validateDailyPage(raw: unknown, i: number): DailyPageRecord {
+  const o = reqObject(raw, `dailyPages[${i}]`)
+  const date = reqNonEmptyString(o.date, `dailyPages[${i}].date`)
+  if (!DATE_RE.test(date)) fail(`dailyPages[${i}].date の形式が不正です (${date})`)
+  const customFlags = coerceFlagArray(o.customFlags)
+  return {
+    date,
+    highlight: optString(o.highlight, `dailyPages[${i}].highlight`),
+    gratitudeNotes: optStringArray(o.gratitudeNotes),
+    storyEntries: optStringArray(o.storyEntries),
+    moodScore: optScore(o.moodScore),
+    sleepQuality: optScore(o.sleepQuality),
+    morningCondition: optScore(o.morningCondition),
+    motivation: optScore(o.motivation),
+    customFlags: customFlags.some((f) => f !== undefined) ? customFlags : undefined,
+    bedTime: optTime(o.bedTime),
+    wakeTime: optTime(o.wakeTime),
+    activityStartMinutes: optMinutes(o.activityStartMinutes),
+    updatedAt: optString(o.updatedAt, `dailyPages[${i}].updatedAt`, new Date().toISOString()),
+  }
+}
+
+// habitResults.id is a synthetic `${date}_${habitId}` key the app always
+// rebuilds from those fields. Trusting a mismatched id in the file would
+// create a row the app can't find and then a duplicate on the next write, so
+// we rebuild it here and ignore whatever id the file carried.
+function validateHabitResult(
+  raw: unknown,
+  i: number,
+): { ok: true; record: HabitResultRecord } | { ok: false; reason: 'status' } {
+  const o = reqObject(raw, `habitResults[${i}]`)
+  const date = reqNonEmptyString(o.date, `habitResults[${i}].date`)
+  if (!DATE_RE.test(date)) fail(`habitResults[${i}].date の形式が不正です (${date})`)
+  const habitId = reqNonEmptyString(o.habitId, `habitResults[${i}].habitId`)
+  if (o.status !== 'ATTACK' && o.status !== 'DEFENSE') return { ok: false, reason: 'status' }
+  const memo = o.memo == null ? undefined : optString(o.memo, `habitResults[${i}].memo`)
+  return {
+    ok: true,
+    record: { id: `${date}_${habitId}`, date, habitId, status: o.status, ...(memo ? { memo } : {}) },
+  }
+}
+
+function validateReviewInsight(raw: unknown, i: number): ReviewInsightRecord {
+  const o = reqObject(raw, `reviewInsights[${i}]`)
+  const periodKey = reqNonEmptyString(o.periodKey, `reviewInsights[${i}].periodKey`)
+  return {
+    insightId: `WEEKLY_${periodKey}`,
+    periodType: 'WEEKLY',
+    periodKey,
+    recurringMistakes: optString(o.recurringMistakes, `reviewInsights[${i}].recurringMistakes`),
+    improvements: optString(o.improvements, `reviewInsights[${i}].improvements`),
+    nextWeekFocus: optString(o.nextWeekFocus, `reviewInsights[${i}].nextWeekFocus`),
+    generatedAt: optString(o.generatedAt, `reviewInsights[${i}].generatedAt`, new Date().toISOString()),
+    edited: optBool(o.edited),
+  }
+}
+
+function validateCustomFlagLabels(v: unknown): CustomFlagLabel[] {
+  const src = Array.isArray(v) ? v : []
+  const coerced = src.map((x): CustomFlagLabel => {
+    const o = isPlainObject(x) ? x : {}
+    return { label: typeof o.label === 'string' ? o.label : '', visible: optBool(o.visible) }
+  })
+  return normalizeCustomFlagLabels(coerced)
+}
+
+// appSettings is a single row keyed 'app'. Only that row is taken; extra ids
+// are dropped, and two 'app' rows are a real inconsistency worth aborting on.
+function validateAppSettings(raw: unknown[]): AppSettingsRecord[] {
+  const appRows = raw.filter((r) => isPlainObject(r) && r.id === 'app')
+  if (appRows.length === 0) return []
+  if (appRows.length > 1) fail("appSettings に id='app' の行が複数あります")
+  const o = appRows[0] as Record<string, unknown>
+  return [
+    {
+      id: 'app',
+      habitTrackerLimit: clampLimit(o.habitTrackerLimit, HABIT_LIMIT_MAX, 5),
+      improvementMetricsLimit: clampLimit(o.improvementMetricsLimit, IMPROVEMENT_METRICS_LIMIT_MAX, 3),
+      customFlagLabels: validateCustomFlagLabels(o.customFlagLabels),
+      sleepBedTimeThreshold: optTime(o.sleepBedTimeThreshold) ?? '00:00',
+      sleepWakeTimeThreshold: optTime(o.sleepWakeTimeThreshold) ?? '07:00',
+      updatedAt: optString(o.updatedAt, 'appSettings.updatedAt', new Date().toISOString()),
+    },
+  ]
+}
+
+// --- envelope parsing --------------------------------------------------------
+
+interface RawTables {
+  habits: Record<string, unknown>[]
+  monthlyPages: Record<string, unknown>[]
+  dailyPages: Record<string, unknown>[]
+  habitResults: Record<string, unknown>[]
+  reviewInsights: Record<string, unknown>[]
+  appSettings: Record<string, unknown>[]
+}
+
+function rawTableArray(data: Record<string, unknown>, name: ExportTableName): Record<string, unknown>[] {
+  const v = data[name]
+  if (v === undefined) return []
+  if (!Array.isArray(v)) throw new ImportFileError('shape', `${name} が配列ではありません`)
+  return v as Record<string, unknown>[]
+}
+
+/**
+ * Parse + migrate + validate a backup file's text into a ready-to-write
+ * ExportData. Pure (no Dexie) so it is fully unit-testable; the caller passes
+ * the running app's schema version.
+ */
+export function parseImportText(text: string, fileSize: number, currentSchemaVersion: number): ParsedImport {
+  if (fileSize > MAX_IMPORT_FILE_BYTES) {
+    throw new ImportFileError('too-large', 'ファイルが大きすぎます（上限30MB）。')
+  }
+
+  let root: unknown
+  try {
+    root = JSON.parse(text)
+  } catch {
+    throw new ImportFileError('parse', 'JSONとして読み取れませんでした。ファイルが壊れている可能性があります。')
+  }
+
+  if (!isPlainObject(root)) {
+    throw new ImportFileError('shape', 'バックアップファイルの形式ではありません。')
+  }
+
+  const rawVersion = root.schemaVersion
+  let sourceVersion: number
+  let data: Record<string, unknown>
+
+  if (typeof rawVersion === 'number' && Number.isInteger(rawVersion)) {
+    sourceVersion = rawVersion
+    if (!isPlainObject(root.data)) {
+      throw new ImportFileError('shape', 'バックアップファイルにデータが含まれていません。')
+    }
+    data = root.data
+  } else {
+    // Legacy pre-envelope export: the file itself is the table container.
+    if (!EXPORT_TABLE_NAMES.some((n) => n in root)) {
+      throw new ImportFileError('shape', 'バックアップファイルの形式ではありません。')
+    }
+    sourceVersion = LEGACY_SCHEMA_VERSION
+    data = root
+  }
+
+  if (sourceVersion > currentSchemaVersion) {
+    throw new ImportFileError(
+      'version-newer',
+      'このバックアップは新しいバージョンのアプリで作成されています。アプリを更新してから取り込んでください。',
+    )
+  }
+
+  const rawTables: RawTables = {
+    habits: rawTableArray(data, 'habits'),
+    monthlyPages: rawTableArray(data, 'monthlyPages'),
+    dailyPages: rawTableArray(data, 'dailyPages'),
+    habitResults: rawTableArray(data, 'habitResults'),
+    reviewInsights: rawTableArray(data, 'reviewInsights'),
+    appSettings: rawTableArray(data, 'appSettings'),
+  }
+
+  const migrated = migrateRows(rawTables, sourceVersion)
+  const warnings: string[] = []
+  if (sourceVersion < currentSchemaVersion) {
+    warnings.push(`古い形式（v${sourceVersion}）のバックアップです。現在の形式に変換して取り込みます。`)
+  }
+
+  const habitResults: HabitResultRecord[] = []
+  let skippedStatus = 0
+  migrated.habitResults.forEach((r, i) => {
+    const res = validateHabitResult(r, i)
+    if (res.ok) habitResults.push(res.record)
+    else skippedStatus++
+  })
+  if (skippedStatus > 0) {
+    warnings.push(`習慣の記録 ${skippedStatus} 件を、状態の値が不正なためスキップしました。`)
+  }
+
+  const result: ExportData = {
+    habits: migrated.habits.map(validateHabit),
+    monthlyPages: migrated.monthlyPages.map(validateMonthlyPage),
+    dailyPages: migrated.dailyPages.map(validateDailyPage),
+    habitResults,
+    reviewInsights: migrated.reviewInsights.map(validateReviewInsight),
+    appSettings: validateAppSettings(migrated.appSettings),
+  }
+
+  const counts = Object.fromEntries(
+    EXPORT_TABLE_NAMES.map((name) => [name, result[name].length]),
+  ) as Record<ExportTableName, number>
+
+  return {
+    data: result,
+    sourceSchemaVersion: sourceVersion,
+    exportedAt: typeof root.exportedAt === 'string' ? root.exportedAt : null,
+    counts,
+    warnings,
+  }
+}
+
+// --- selection / range helpers (pure) --------------------------------------
+
+export interface ImportSelection {
+  habits: boolean
+  monthlyPages: boolean
+  dailyPages: boolean
+  habitResults: boolean
+  reviewInsights: boolean
+  appSettings: boolean
+}
+
+// Only these two tables are keyed by a plain calendar date and therefore
+// filterable by the range picker. The rest are all-or-nothing per checkbox.
+export const DATE_FILTERABLE_TABLES = ['dailyPages', 'habitResults'] as const
+
+export interface ImportDateRange {
+  start: string
+  end: string
+}
+
+export function fullSelection(): ImportSelection {
+  return {
+    habits: true,
+    monthlyPages: true,
+    dailyPages: true,
+    habitResults: true,
+    reviewInsights: true,
+    appSettings: true,
+  }
+}
+
+/** Min/max date present across the date-keyed tables, for clamping the picker. */
+export function availableDateBounds(data: ExportData): ImportDateRange | null {
+  let min: string | null = null
+  let max: string | null = null
+  const consider = (d: string) => {
+    if (min === null || d < min) min = d
+    if (max === null || d > max) max = d
+  }
+  for (const p of data.dailyPages) consider(p.date)
+  for (const r of data.habitResults) consider(r.date)
+  return min !== null && max !== null ? { start: min, end: max } : null
+}
+
+/** Dates that carry any data, for the calendar's "has data" dots. */
+export function datesWithData(data: ExportData): Set<string> {
+  const s = new Set<string>()
+  for (const p of data.dailyPages) s.add(p.date)
+  for (const r of data.habitResults) s.add(r.date)
+  return s
+}
+
+function inRange(date: string, range: ImportDateRange | null): boolean {
+  if (!range) return true
+  return date >= range.start && date <= range.end
+}
+
+/** Rows that will actually be written, per selected table (range applied). */
+export function selectedRows(
+  data: ExportData,
+  selection: ImportSelection,
+  range: ImportDateRange | null,
+): ExportData {
+  return {
+    habits: selection.habits ? data.habits : [],
+    monthlyPages: selection.monthlyPages ? data.monthlyPages : [],
+    dailyPages: selection.dailyPages ? data.dailyPages.filter((p) => inRange(p.date, range)) : [],
+    habitResults: selection.habitResults ? data.habitResults.filter((r) => inRange(r.date, range)) : [],
+    reviewInsights: selection.reviewInsights ? data.reviewInsights : [],
+    appSettings: selection.appSettings ? data.appSettings : [],
+  }
+}
+
+export function dependencyWarnings(data: ExportData, selection: ImportSelection): string[] {
+  const out: string[] = []
+  if (selection.habitResults && !selection.habits && data.habits.length > 0) {
+    out.push(
+      '習慣の記録を取り込みますが「習慣」を取り込まないため、ローカルに無い習慣に紐づく記録は月次トラッカーに表示されません。',
+    )
+  }
+  if (selection.dailyPages && !selection.appSettings && data.dailyPages.some((p) => p.customFlags)) {
+    out.push(
+      'あり/なしの記録を取り込みますが「アプリ設定」を取り込まないため、ラベル未設定のスロットは画面に表示されません。',
+    )
+  }
+  return out
+}

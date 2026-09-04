@@ -1,0 +1,274 @@
+import { describe, expect, it } from 'vitest'
+import {
+  ImportFileError,
+  MAX_IMPORT_FILE_BYTES,
+  availableDateBounds,
+  datesWithData,
+  dependencyWarnings,
+  fullSelection,
+  parseImportText,
+  selectedRows,
+} from './importData'
+import type { ExportData } from '@/db/export'
+
+const CURRENT = 6
+
+function envelope(data: Partial<Record<string, unknown[]>>, schemaVersion: number | undefined = CURRENT): string {
+  const full = {
+    habits: [],
+    monthlyPages: [],
+    dailyPages: [],
+    habitResults: [],
+    reviewInsights: [],
+    appSettings: [],
+    ...data,
+  }
+  const root: Record<string, unknown> = { exportedAt: '2026-09-04T00:00:00.000Z', data: full }
+  if (schemaVersion !== undefined) root.schemaVersion = schemaVersion
+  return JSON.stringify(root)
+}
+
+function parse(json: string) {
+  return parseImportText(json, json.length, CURRENT)
+}
+
+describe('parseImportText — envelope guards', () => {
+  it('parses a well-formed envelope and counts rows', () => {
+    const res = parse(
+      envelope({
+        habits: [{ habitId: 'h1', sortOrder: 0, name: '読書', category: '', attackCriteria: '', defenseCriteria: '', active: true }],
+        dailyPages: [{ date: '2026-08-01', highlight: 'x', gratitudeNotes: [], storyEntries: [], updatedAt: '' }],
+      }),
+    )
+    expect(res.counts.habits).toBe(1)
+    expect(res.counts.dailyPages).toBe(1)
+    expect(res.sourceSchemaVersion).toBe(6)
+    expect(res.exportedAt).toBe('2026-09-04T00:00:00.000Z')
+  })
+
+  it('rejects a file over the size limit before parsing', () => {
+    expect(() => parseImportText('{}', MAX_IMPORT_FILE_BYTES + 1, CURRENT)).toThrow(ImportFileError)
+    try {
+      parseImportText('{}', MAX_IMPORT_FILE_BYTES + 1, CURRENT)
+    } catch (e) {
+      expect((e as ImportFileError).kind).toBe('too-large')
+    }
+  })
+
+  it('rejects non-JSON', () => {
+    try {
+      parse('not json{')
+    } catch (e) {
+      expect((e as ImportFileError).kind).toBe('parse')
+    }
+  })
+
+  it('reads a flat legacy file (no envelope) as schema v5', () => {
+    const flat = JSON.stringify({
+      habits: [{ habitId: 'h1', sortOrder: 0, name: '', category: '', attackCriteria: '', defenseCriteria: '', active: true }],
+      dailyPages: [{ date: '2026-08-01', highlight: 'x', gratitudeNotes: [], storyEntries: [], customFlags: [true, false] }],
+    })
+    const res = parseImportText(flat, flat.length, CURRENT)
+    expect(res.sourceSchemaVersion).toBe(5)
+    expect(res.counts.habits).toBe(1)
+    expect(res.data.dailyPages[0].customFlags).toEqual([true, false, undefined, undefined, undefined])
+    expect(res.warnings.some((w) => w.includes('v5'))).toBe(true)
+  })
+
+  it('rejects an envelope that omits schemaVersion', () => {
+    try {
+      parse(envelope({}, undefined))
+    } catch (e) {
+      expect((e as ImportFileError).kind).toBe('shape')
+    }
+  })
+
+  it('rejects a file that is neither an envelope nor a table container', () => {
+    try {
+      parseImportText('{"foo":1}', 10, CURRENT)
+    } catch (e) {
+      expect((e as ImportFileError).kind).toBe('shape')
+    }
+  })
+
+  it('rejects a schemaVersion newer than the app', () => {
+    try {
+      parse(envelope({}, CURRENT + 1))
+    } catch (e) {
+      expect((e as ImportFileError).kind).toBe('version-newer')
+    }
+  })
+
+  it('accepts an older schemaVersion', () => {
+    expect(() => parse(envelope({}, 5))).not.toThrow()
+  })
+
+  it('rejects a table key that is not an array', () => {
+    const json = JSON.stringify({ schemaVersion: CURRENT, data: { habits: {} } })
+    try {
+      parse(json)
+    } catch (e) {
+      expect((e as ImportFileError).kind).toBe('shape')
+    }
+  })
+})
+
+describe('parseImportText — record validation & normalization', () => {
+  it('aborts on a malformed date', () => {
+    try {
+      parse(envelope({ dailyPages: [{ date: '2026-8-1', highlight: '', gratitudeNotes: [], storyEntries: [] }] }))
+    } catch (e) {
+      expect((e as ImportFileError).kind).toBe('validation')
+      expect((e as ImportFileError).message).toContain('dailyPages[0].date')
+    }
+  })
+
+  it('drops an out-of-range score instead of aborting', () => {
+    const res = parse(
+      envelope({ dailyPages: [{ date: '2026-08-01', highlight: '', gratitudeNotes: [], storyEntries: [], moodScore: 12 }] }),
+    )
+    expect(res.data.dailyPages[0].moodScore).toBeUndefined()
+  })
+
+  it('clamps activityStartMinutes into 0-99', () => {
+    const res = parse(
+      envelope({
+        dailyPages: [{ date: '2026-08-01', highlight: '', gratitudeNotes: [], storyEntries: [], activityStartMinutes: 500 }],
+      }),
+    )
+    expect(res.data.dailyPages[0].activityStartMinutes).toBe(99)
+  })
+
+  it('normalizes customFlags to five elements and coerces non-booleans', () => {
+    const res = parse(
+      envelope({
+        dailyPages: [
+          { date: '2026-08-01', highlight: '', gratitudeNotes: [], storyEntries: [], customFlags: [true, 'x', 1] },
+        ],
+      }),
+    )
+    expect(res.data.dailyPages[0].customFlags).toEqual([true, undefined, undefined, undefined, undefined])
+  })
+
+  it('rebuilds habitResults.id from date + habitId, ignoring the file value', () => {
+    const res = parse(
+      envelope({ habitResults: [{ id: 'WRONG', date: '2026-08-01', habitId: 'h1', status: 'ATTACK' }] }),
+    )
+    expect(res.data.habitResults[0].id).toBe('2026-08-01_h1')
+  })
+
+  it('skips habitResults with an invalid status and records a warning', () => {
+    const res = parse(
+      envelope({
+        habitResults: [
+          { id: 'a', date: '2026-08-01', habitId: 'h1', status: 'MISS' },
+          { id: 'b', date: '2026-08-02', habitId: 'h1', status: 'DEFENSE' },
+        ],
+      }),
+    )
+    expect(res.data.habitResults).toHaveLength(1)
+    expect(res.warnings[0]).toContain('1 件')
+  })
+
+  it('rebuilds reviewInsights.insightId from periodKey', () => {
+    const res = parse(
+      envelope({
+        reviewInsights: [
+          {
+            insightId: 'nope',
+            periodKey: '2026-W33',
+            periodType: 'WEEKLY',
+            recurringMistakes: '',
+            improvements: '',
+            nextWeekFocus: '',
+            generatedAt: '',
+            edited: false,
+          },
+        ],
+      }),
+    )
+    expect(res.data.reviewInsights[0].insightId).toBe('WEEKLY_2026-W33')
+  })
+
+  it("keeps only the id='app' row of appSettings", () => {
+    const res = parse(
+      envelope({
+        appSettings: [
+          { id: 'app', habitTrackerLimit: 5, improvementMetricsLimit: 3, customFlagLabels: [], sleepBedTimeThreshold: '00:00', sleepWakeTimeThreshold: '07:00', updatedAt: '' },
+          { id: 'stray', habitTrackerLimit: 1 },
+        ],
+      }),
+    )
+    expect(res.data.appSettings).toHaveLength(1)
+    expect(res.data.appSettings[0].customFlagLabels).toHaveLength(5)
+  })
+
+  it("aborts when appSettings has two id='app' rows", () => {
+    try {
+      parse(envelope({ appSettings: [{ id: 'app' }, { id: 'app' }] }))
+    } catch (e) {
+      expect((e as ImportFileError).kind).toBe('validation')
+    }
+  })
+
+  it('clamps appSettings limits into 1-10', () => {
+    const res = parse(envelope({ appSettings: [{ id: 'app', habitTrackerLimit: 99, improvementMetricsLimit: 0 }] }))
+    expect(res.data.appSettings[0].habitTrackerLimit).toBe(10)
+    expect(res.data.appSettings[0].improvementMetricsLimit).toBe(1)
+  })
+})
+
+describe('shape migration', () => {
+  it('converts storyNote -> storyEntries for pre-v3 backups', () => {
+    const res = parse(envelope({ dailyPages: [{ date: '2026-08-01', highlight: '', storyNote: 'hello' }] }, 2))
+    expect(res.data.dailyPages[0].storyEntries).toEqual(['hello'])
+  })
+
+  it('converts breakfastEaten/alcohol/medication -> customFlags for pre-v5 backups', () => {
+    const res = parse(
+      envelope({ dailyPages: [{ date: '2026-08-01', highlight: '', breakfastEaten: true, alcoholConsumed: false }] }, 4),
+    )
+    expect(res.data.dailyPages[0].customFlags).toEqual([true, false, undefined, undefined, undefined])
+  })
+})
+
+describe('selection & range helpers', () => {
+  const data: ExportData = {
+    habits: [{ habitId: 'h1', sortOrder: 0, name: '', category: '', attackCriteria: '', defenseCriteria: '', active: false }],
+    monthlyPages: [],
+    dailyPages: [
+      { date: '2026-08-01', highlight: 'a', gratitudeNotes: [], storyEntries: [], updatedAt: '' },
+      { date: '2026-08-10', highlight: 'b', gratitudeNotes: [], storyEntries: [], updatedAt: '' },
+      { date: '2026-08-20', highlight: 'c', gratitudeNotes: [], storyEntries: [], updatedAt: '' },
+    ],
+    habitResults: [{ id: '2026-08-05_h1', date: '2026-08-05', habitId: 'h1', status: 'ATTACK' }],
+    reviewInsights: [],
+    appSettings: [],
+  }
+
+  it('availableDateBounds spans dailyPages + habitResults', () => {
+    expect(availableDateBounds(data)).toEqual({ start: '2026-08-01', end: '2026-08-20' })
+  })
+
+  it('datesWithData unions both date-keyed tables', () => {
+    expect(datesWithData(data).has('2026-08-05')).toBe(true)
+    expect(datesWithData(data).size).toBe(4)
+  })
+
+  it('range filter applies only to dailyPages and habitResults', () => {
+    const rows = selectedRows(data, fullSelection(), { start: '2026-08-08', end: '2026-08-15' })
+    expect(rows.dailyPages.map((p) => p.date)).toEqual(['2026-08-10'])
+    expect(rows.habitResults).toHaveLength(0)
+    expect(rows.habits).toHaveLength(1) // untouched by range
+  })
+
+  it('deselecting a table drops its rows entirely', () => {
+    const rows = selectedRows(data, { ...fullSelection(), dailyPages: false }, null)
+    expect(rows.dailyPages).toHaveLength(0)
+  })
+
+  it('warns when habitResults is selected without habits', () => {
+    const w = dependencyWarnings(data, { ...fullSelection(), habits: false })
+    expect(w.join()).toContain('習慣')
+  })
+})

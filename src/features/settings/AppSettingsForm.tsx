@@ -22,11 +22,12 @@ import type { CustomFlagLabel } from '@/db/types'
 
 interface AppSettingsFormProps {
   onBack: () => void
+  onOpenImport: () => void
 }
 
 const HIDDEN_ITEMS_NOTE = '上限を超える項目は一覧から非表示になります（データは保持され、上限を上げると再表示されます）'
 
-export function AppSettingsForm({ onBack }: AppSettingsFormProps) {
+export function AppSettingsForm({ onBack, onOpenImport }: AppSettingsFormProps) {
   const appSettings = useLiveQuery(() => getAppSettings(), [])
   const habitLimit = appSettings?.habitTrackerLimit ?? HABIT_LIMIT_DEFAULT
   const metricsLimit = appSettings?.improvementMetricsLimit ?? IMPROVEMENT_METRICS_LIMIT_DEFAULT
@@ -166,6 +167,16 @@ export function AppSettingsForm({ onBack }: AppSettingsFormProps) {
         </button>
         <p className="text-xs text-neutral-400">
           記録データをJSONファイルとしてダウンロードします。項目の編集など、元に戻せない変更を行う前のバックアップに使えます
+        </p>
+        <button
+          type="button"
+          onClick={onOpenImport}
+          className="rounded border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700"
+        >
+          データをインポート
+        </button>
+        <p className="text-xs text-neutral-400">
+          エクスポートしたJSONファイルから記録データを取り込みます。取り込む項目と期間を選べます
         </p>
       </section>
     </div>

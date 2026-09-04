@@ -97,3 +97,15 @@ export interface AppSettingsRecord {
   sleepWakeTimeThreshold: string
   updatedAt: string
 }
+
+// One pre-import backup of the whole DB, taken automatically just before an
+// import is applied so the user has an in-app "undo" even if the browser
+// download of the same snapshot is lost. Only the most recent few are kept.
+export interface ImportSnapshotRecord {
+  id?: number
+  createdAt: string
+  // The full export envelope, pre-serialized to a string. Stored as text
+  // rather than a nested object to keep the row small/opaque and avoid
+  // structured-clone cost on large datasets.
+  envelope: string
+}
