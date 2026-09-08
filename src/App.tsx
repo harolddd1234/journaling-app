@@ -68,6 +68,10 @@ function App() {
             setDate(todayStr())
             setView('daily')
           }}
+          onOpenDailyDate={(d) => {
+            setDate(d)
+            setView('daily')
+          }}
           onOpenWeeklyReview={() => setView('weeklyReview')}
         />
       )}

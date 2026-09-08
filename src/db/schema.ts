@@ -119,6 +119,21 @@ export class JournalDB extends Dexie {
     this.version(6).stores({
       _importSnapshots: '++id, createdAt',
     })
+    // gratitudeNotes (free-text personal notes, unlike the boolean flags
+    // removed without a migration in version(5)) removed: usage stayed too
+    // low to justify the feature. Deleted outright rather than left inert,
+    // same as storyNote/breakfastEaten above, since it held real written
+    // content and this app stores everything unencrypted.
+    this.version(7)
+      .stores({})
+      .upgrade(async (tx) => {
+        await tx
+          .table('dailyPages')
+          .toCollection()
+          .modify((record: Record<string, unknown>) => {
+            delete record.gratitudeNotes
+          })
+      })
   }
 }
 

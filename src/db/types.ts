@@ -41,7 +41,6 @@ export interface HealthLog {
 export interface DailyPageRecord {
   date: string
   highlight: string
-  gratitudeNotes: string[]
   storyEntries: string[]
   moodScore?: number
   sleepQuality?: number

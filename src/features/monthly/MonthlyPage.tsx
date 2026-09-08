@@ -18,6 +18,7 @@ interface MonthlyPageProps {
   onOpenSettings: () => void
   onOpenAppSettings: () => void
   onOpenDaily: () => void
+  onOpenDailyDate: (date: string) => void
   onOpenWeeklyReview: () => void
 }
 
@@ -27,6 +28,7 @@ export function MonthlyPage({
   onOpenSettings,
   onOpenAppSettings,
   onOpenDaily,
+  onOpenDailyDate,
   onOpenWeeklyReview,
 }: MonthlyPageProps) {
   useEffect(() => {
@@ -72,6 +74,10 @@ export function MonthlyPage({
       </button>
 
       <GoalsList monthId={monthId} monthlyPage={monthlyPage} />
+      <ImprovementMetrics monthId={monthId} monthlyPage={monthlyPage} metricsLimit={metricsLimit} />
+      <HealthLogSummary />
+      {/* 表示専用化(2026-09-08)に伴い、月目標・改善項目・体調ログサマリーが
+          埋もれないようページ末尾に配置する。デフォルト展開は維持。 */}
       <HabitTrackerGrid
         monthId={monthId}
         habits={habits}
@@ -79,9 +85,8 @@ export function MonthlyPage({
         habitLimit={habitLimit}
         onOpenSettings={onOpenSettings}
         onOpenWeeklyReview={onOpenWeeklyReview}
+        onOpenDailyDate={onOpenDailyDate}
       />
-      <ImprovementMetrics monthId={monthId} monthlyPage={monthlyPage} metricsLimit={metricsLimit} />
-      <HealthLogSummary />
     </div>
   )
 }

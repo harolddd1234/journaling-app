@@ -6,9 +6,9 @@ import { addDays } from '@/lib/date'
 import { normalizeCustomFlagLabels, normalizeCustomFlags } from '@/lib/customFlags'
 import type { DailyPageRecord, HealthLog } from '@/db/types'
 import { HighlightInput } from './HighlightInput'
-import { GratitudeSection } from './GratitudeSection'
 import { StorySection } from './StorySection'
 import { HealthLogSection } from './HealthLogSection'
+import { HabitTrackerSection } from './HabitTrackerSection'
 
 const EMPTY_HEALTH_LOG: HealthLog = {
   moodScore: undefined,
@@ -33,7 +33,6 @@ interface DailyPageProps {
 interface PendingSave {
   date: string
   highlight: string
-  gratitudeNotes: string[]
   storyEntries: string[]
   healthLog: HealthLog
 }
@@ -60,20 +59,15 @@ function withPrevFallback(today: DailyPageRecord | undefined, prev: DailyPageRec
   }
 }
 
-function filterGratitude(notes: string[]): string[] {
-  return notes.map((s) => s.trim()).filter((s) => s !== '')
-}
-
 export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps) {
   const [loaded, setLoaded] = useState(false)
   const [highlight, setHighlight] = useState('')
-  const [gratitudeNotes, setGratitudeNotes] = useState<string[]>([])
   const [storyEntries, setStoryEntries] = useState<string[]>([])
   const [healthLog, setHealthLog] = useState<HealthLog>(EMPTY_HEALTH_LOG)
   const [prevHealthLog, setPrevHealthLog] = useState<DailyPageRecord | undefined>(undefined)
-  const [gratitudeOpen, setGratitudeOpen] = useState(false)
   const [storyOpen, setStoryOpen] = useState(false)
   const [healthLogOpen, setHealthLogOpen] = useState(false)
+  const [habitTrackerOpen, setHabitTrackerOpen] = useState(false)
   const [saveStatus, setSaveStatus] = useState<'idle' | 'pending' | 'saved'>('idle')
   const appSettings = useLiveQuery(() => getAppSettings(), [])
   // Stable reference unless appSettings actually changes, so the memoized
@@ -110,7 +104,6 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
     pendingSaveRef.current = null
     void saveDailyPage(pending.date, {
       highlight: pending.highlight,
-      gratitudeNotes: filterGratitude(pending.gratitudeNotes),
       storyEntries: pending.storyEntries,
       moodScore: pending.healthLog.moodScore,
       sleepQuality: pending.healthLog.sleepQuality,
@@ -136,7 +129,6 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
     void Promise.all([getDailyPage(date), getDailyPage(addDays(date, -1))]).then(([existing, prev]) => {
       if (cancelled) return
       setHighlight(existing?.highlight ?? '')
-      setGratitudeNotes(existing?.gratitudeNotes ?? [])
       setStoryEntries(existing?.storyEntries ?? [])
       setHealthLog(withPrevFallback(existing, prev))
       setPrevHealthLog(prev)
@@ -155,7 +147,7 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
       skipNextSaveRef.current = false
       return
     }
-    pendingSaveRef.current = { date, highlight, gratitudeNotes, storyEntries, healthLog }
+    pendingSaveRef.current = { date, highlight, storyEntries, healthLog }
     // Immediate, regardless of the debounce: the user should see "保存中…" the
     // moment they type. Re-setting the same value is a no-op re-render.
     setSaveStatus('pending')
@@ -164,7 +156,7 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
     // arms the timer then; endComposition() below is the fallback if it isn't.
     if (isComposingRef.current) return
     scheduleSave()
-  }, [date, highlight, gratitudeNotes, storyEntries, healthLog, loaded])
+  }, [date, highlight, storyEntries, healthLog, loaded])
 
   // Debounce delay is long enough that closing the tab, an OS tab discard, or
   // the PWA autoUpdate reload could drop the last edit. flush() on the way out.
@@ -226,21 +218,6 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
       <div>
         <button
           type="button"
-          onClick={() => setGratitudeOpen((open) => !open)}
-          className="text-sm text-neutral-500 underline"
-        >
-          {gratitudeOpen ? '− 感謝日記を閉じる' : '＋ 感謝日記を書く（任意）'}
-        </button>
-        {gratitudeOpen && (
-          <div className="mt-3">
-            <GratitudeSection value={gratitudeNotes} onChange={setGratitudeNotes} />
-          </div>
-        )}
-      </div>
-
-      <div>
-        <button
-          type="button"
           onClick={() => setStoryOpen((open) => !open)}
           className="text-sm text-neutral-500 underline"
         >
@@ -273,8 +250,23 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
         )}
       </div>
 
+      <div>
+        <button
+          type="button"
+          onClick={() => setHabitTrackerOpen((open) => !open)}
+          className="text-sm text-neutral-500 underline"
+        >
+          {habitTrackerOpen ? '− 習慣トラッカーを閉じる' : '＋ 習慣トラッカーを記録する（任意）'}
+        </button>
+        {habitTrackerOpen && (
+          <div className="mt-3">
+            <HabitTrackerSection date={date} />
+          </div>
+        )}
+      </div>
+
       <p aria-live="polite" className="text-center text-xs text-neutral-400">
-        {saveStatus === 'pending' ? '保存中…' : saveStatus === 'saved' ? '保存済み' : ' '}
+        {saveStatus === 'pending' ? '保存中…' : saveStatus === 'saved' ? '保存済み' : ' '}
       </p>
     </div>
   )

@@ -10,7 +10,6 @@ export async function saveDailyPage(
   date: string,
   data: {
     highlight: string
-    gratitudeNotes?: string[]
     storyEntries?: string[]
     moodScore?: number
     sleepQuality?: number
@@ -23,12 +22,10 @@ export async function saveDailyPage(
   },
 ): Promise<void> {
   const highlight = data.highlight.trim()
-  const gratitudeNotes = data.gratitudeNotes ?? []
   const storyEntries = (data.storyEntries ?? []).map((s) => s.trim()).filter((s) => s !== '')
   const customFlags = data.customFlags ?? []
   const isEmpty =
     highlight === '' &&
-    gratitudeNotes.length === 0 &&
     storyEntries.length === 0 &&
     data.moodScore === undefined &&
     data.sleepQuality === undefined &&
@@ -47,7 +44,6 @@ export async function saveDailyPage(
   const record: DailyPageRecord = {
     date,
     highlight,
-    gratitudeNotes,
     storyEntries,
     moodScore: data.moodScore,
     sleepQuality: data.sleepQuality,

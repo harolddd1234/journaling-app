@@ -237,9 +237,9 @@ describe('selection & range helpers', () => {
     habits: [{ habitId: 'h1', sortOrder: 0, name: '', category: '', attackCriteria: '', defenseCriteria: '', active: false }],
     monthlyPages: [],
     dailyPages: [
-      { date: '2026-08-01', highlight: 'a', gratitudeNotes: [], storyEntries: [], updatedAt: '' },
-      { date: '2026-08-10', highlight: 'b', gratitudeNotes: [], storyEntries: [], updatedAt: '' },
-      { date: '2026-08-20', highlight: 'c', gratitudeNotes: [], storyEntries: [], updatedAt: '' },
+      { date: '2026-08-01', highlight: 'a', storyEntries: [], updatedAt: '' },
+      { date: '2026-08-10', highlight: 'b', storyEntries: [], updatedAt: '' },
+      { date: '2026-08-20', highlight: 'c', storyEntries: [], updatedAt: '' },
     ],
     habitResults: [{ id: '2026-08-05_h1', date: '2026-08-05', habitId: 'h1', status: 'ATTACK' }],
     reviewInsights: [],

@@ -206,7 +206,6 @@ function validateDailyPage(raw: unknown, i: number): DailyPageRecord {
   return {
     date,
     highlight: optString(o.highlight, `dailyPages[${i}].highlight`),
-    gratitudeNotes: optStringArray(o.gratitudeNotes),
     storyEntries: optStringArray(o.storyEntries),
     moodScore: optScore(o.moodScore),
     sleepQuality: optScore(o.sleepQuality),

@@ -18,11 +18,7 @@ interface WeeklyReviewPageProps {
 }
 
 function totalContentLength(pages: DailyPageRecord[]): number {
-  return pages.reduce(
-    (sum, p) =>
-      sum + p.highlight.trim().length + p.gratitudeNotes.join('').trim().length + p.storyEntries.join('').trim().length,
-    0,
-  )
+  return pages.reduce((sum, p) => sum + p.highlight.trim().length + p.storyEntries.join('').trim().length, 0)
 }
 
 function apiErrorMessage(e: AnthropicApiError): string {
