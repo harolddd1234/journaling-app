@@ -8,6 +8,7 @@ import {
   SLEEP_WAKETIME_THRESHOLD_DEFAULT,
 } from '@/lib/constants'
 import { normalizeCustomFlagLabels } from '@/lib/customFlags'
+import { currentWeekKey } from '@/lib/week'
 import type { AppSettingsRecord, CustomFlagLabel } from './types'
 
 const SETTINGS_ID = 'app' as const
@@ -39,6 +40,25 @@ export async function updateAppSettings(
   next.habitTrackerLimit = clamp(next.habitTrackerLimit, HABIT_LIMIT_MAX)
   next.improvementMetricsLimit = clamp(next.improvementMetricsLimit, IMPROVEMENT_METRICS_LIMIT_MAX)
   await db.appSettings.put(next)
+}
+
+// True when the weekly export reminder hasn't been shown yet this ISO week
+// (src/lib/week.ts, Monday-start). Not tied to Monday specifically: any
+// first launch within a week where lastExportPromptWeekKey doesn't match
+// counts, mirroring the soft reminder banner's launch-based (not
+// strict-calendar-date) checks.
+export function shouldPromptWeeklyExport(
+  settings: Pick<AppSettingsRecord, 'lastExportPromptWeekKey'>,
+  nowWeekKey: string = currentWeekKey(),
+): boolean {
+  return settings.lastExportPromptWeekKey !== nowWeekKey
+}
+
+// Marks the current ISO week as prompted, whether the user exported or just
+// dismissed the reminder — no snooze, so either action silences it until
+// next week.
+export async function markWeeklyExportPromptShown(): Promise<void> {
+  await updateAppSettings({ lastExportPromptWeekKey: currentWeekKey() })
 }
 
 // Non-destructive per-slot visibility toggle. Unlike renameCustomFlag below,

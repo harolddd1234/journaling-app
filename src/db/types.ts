@@ -94,6 +94,7 @@ export interface AppSettingsRecord {
   customFlagLabels: CustomFlagLabel[]
   sleepBedTimeThreshold: string
   sleepWakeTimeThreshold: string
+  lastExportPromptWeekKey?: string
   updatedAt: string
 }
 

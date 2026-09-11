@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { ensureHabitsSeeded } from '@/db/habits'
-import { getAppSettings } from '@/db/appSettings'
+import { getAppSettings, shouldPromptWeeklyExport } from '@/db/appSettings'
 import { getDailyPage } from '@/db/dailyPages'
 import { currentMonthId, todayStr } from '@/lib/date'
 import { currentWeekKey } from '@/lib/week'
 import { SoftReminderBanner } from '@/components/SoftReminderBanner'
+import { ExportReminderModal } from '@/components/ExportReminderModal'
 import { MonthlyPage } from '@/features/monthly/MonthlyPage'
 import { DailyPage } from '@/features/daily/DailyPage'
 import { HabitSettingsForm } from '@/features/settings/HabitSettingsForm'
@@ -51,6 +52,8 @@ function App() {
 
   return (
     <div className="mx-auto min-h-svh max-w-md">
+      <ExportReminderModal open={appSettings !== undefined && shouldPromptWeeklyExport(appSettings)} />
+
       <SoftReminderBanner
         onOpenDaily={() => {
           setDate(todayStr())
