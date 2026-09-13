@@ -130,6 +130,25 @@ describe('parseImportText — record validation & normalization', () => {
     expect(res.data.dailyPages[0].moodScore).toBeUndefined()
   })
 
+  it('drops an out-of-range focusScore instead of aborting', () => {
+    const res = parse(
+      envelope({ dailyPages: [{ date: '2026-08-01', highlight: '', gratitudeNotes: [], storyEntries: [], focusScore: 0 }] }),
+    )
+    expect(res.data.dailyPages[0].focusScore).toBeUndefined()
+  })
+
+  it('keeps alcoholAmount within 0-3 and drops out-of-range values', () => {
+    const inRange = parse(
+      envelope({ dailyPages: [{ date: '2026-08-01', highlight: '', gratitudeNotes: [], storyEntries: [], alcoholAmount: 3 }] }),
+    )
+    expect(inRange.data.dailyPages[0].alcoholAmount).toBe(3)
+
+    const outOfRange = parse(
+      envelope({ dailyPages: [{ date: '2026-08-01', highlight: '', gratitudeNotes: [], storyEntries: [], alcoholAmount: 4 }] }),
+    )
+    expect(outOfRange.data.dailyPages[0].alcoholAmount).toBeUndefined()
+  })
+
   it('clamps activityStartMinutes into 0-99', () => {
     const res = parse(
       envelope({

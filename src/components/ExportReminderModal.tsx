@@ -39,6 +39,12 @@ export function ExportReminderModal({ open }: ExportReminderModalProps) {
     <dialog
       ref={dialogRef}
       onClose={() => void markWeeklyExportPromptShown()}
+      // Tailwindのプリフライト(*{margin:0})がブラウザ既定のdialog:modalの
+      // margin:auto中央寄せを打ち消すため、明示的に上寄せ+左右中央寄せの余白を
+      // 指定する(margin-bottomのautoが無いとinset:0のfixed配置内で余白が0の
+      // ままになり左上に張り付く)。上端はノッチ・ステータスバーのある端末でも
+      // 干渉しないよう、セーフエリアと1remの大きい方を確保する。
+      style={{ margin: 'max(1rem, env(safe-area-inset-top)) auto auto auto' }}
       className="rounded-lg p-4 backdrop:bg-black/50 dark:bg-neutral-900 dark:text-neutral-100"
     >
       <div className="w-72 space-y-3">

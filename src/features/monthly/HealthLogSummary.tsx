@@ -9,21 +9,24 @@ import type { DailyPageRecord } from '@/db/types'
 
 const DAYS = 7
 const WEEKDAY_LABELS = ['日', '月', '火', '水', '木', '金', '土']
-const SCORE_MIN = 1
-const SCORE_MAX = 5
 
-type ScoreKey = 'moodScore' | 'sleepQuality' | 'morningCondition' | 'motivation'
+type ScoreKey = 'moodScore' | 'sleepQuality' | 'morningCondition' | 'motivation' | 'focusScore' | 'alcoholAmount'
 type SleepMode = 'duration' | 'range'
 type ScoreMode = 'bar' | 'line'
 
 // label は表示用のみ。順序・呼称は日次入力側（HealthLogSection）に統一する。
 // key は DB のフィールド名で、moodScore の表示ラベルは入力側に合わせて
-// 「1日の満足度」（旧「気分」）。
-const SCORE_ROWS: { label: string; key: ScoreKey }[] = [
-  { label: '睡眠の質', key: 'sleepQuality' },
-  { label: '起床時の体調', key: 'morningCondition' },
-  { label: 'やる気・意欲', key: 'motivation' },
-  { label: '1日の満足度', key: 'moodScore' },
+// 「1日の満足度」（旧「気分」）。min/max は各行のスケールを明示するもので、
+// 呼び出し漏れによる暗黙のデフォルト値依存（NaN化のリスク）を避けるため
+// scoreHeightPct/scorePoints へ都度渡す（シニアエンジニアレビュー反映）。
+const SCORE_ROWS: { label: string; key: ScoreKey; min: number; max: number }[] = [
+  { label: '睡眠の質', key: 'sleepQuality', min: 1, max: 5 },
+  { label: '起床時の体調', key: 'morningCondition', min: 1, max: 5 },
+  { label: 'やる気・意欲', key: 'motivation', min: 1, max: 5 },
+  { label: '1日の満足度', key: 'moodScore', min: 1, max: 5 },
+  { label: '集中力', key: 'focusScore', min: 1, max: 5 },
+  // 「3+」は3として扱う(HealthLogSection参照)。
+  { label: '飲酒量', key: 'alcoholAmount', min: 0, max: 3 },
 ]
 
 // 睡眠時間モード: 0-10時間を100%としてバー幅を表現
@@ -34,10 +37,10 @@ const RANGE_WINDOW_MINUTES = 14 * 60
 // 睡眠時間モードの色分け: 閾値との差(分)がこの範囲を超えると寝すぎ/大幅不足になる
 const DURATION_COLOR_BAND_MINUTES = 2 * 60
 
-// 1-5点を20%-100%の高さに線形マッピング(font依存のブロック文字だと3-5点の差が
+// min-max点を20%-100%の高さに線形マッピング(font依存のブロック文字だと差が
 // 判別しづらいため、実際の高さを持つCSSバーで表現する)
-function scoreHeightPct(value: number): number {
-  return ((value - SCORE_MIN) / (SCORE_MAX - SCORE_MIN)) * 80 + 20
+function scoreHeightPct(value: number, min: number, max: number): number {
+  return ((value - min) / (max - min)) * 80 + 20
 }
 
 function weekdayLabel(dateStr: string): string {
@@ -120,16 +123,27 @@ interface ScorePoint {
 
 // x座標は各曜日列の「中央」に合わせる(列の左端〜右端いっぱいに7点を割り付ける
 // と、SVGがcol-span-7で列7個ぶんの幅を占めているのに対し点の間隔が列の中心
-// 間隔と一致せず、バー表示・曜日ヘッダーとズレて見えていたため)
-function scorePoints(values: (number | undefined)[]): (ScorePoint | null)[] {
+// 間隔と一致せず、バー表示・曜日ヘッダーとズレて見えていたため)。0-100の範囲は
+// 変更せず、はみ出し対策はSVG側のviewBoxを広げる形で行う(LINE_CHART_X_INSET参照)。
+function scorePoints(values: (number | undefined)[], min: number, max: number): (ScorePoint | null)[] {
   const n = values.length
   return values.map((v, i) => {
     if (v === undefined) return null
     const x = ((i + 0.5) / n) * 100
-    const y = 100 - ((v - SCORE_MIN) / (SCORE_MAX - SCORE_MIN)) * 100
+    const y = 100 - ((v - min) / (max - min)) * 100
     return { x, y }
   })
 }
+
+// 折れ線グラフのマーカー(円, r=2.5)が週の最終日(x≈92.86%)で列の右端を越えて
+// カードの枠外にはみ出す不具合の対策。viewBoxを左右にこの分だけ広げることで、
+// 点の位置(0-100, 各曜日列の中央)自体は変えずに両端へ余白を確保する。
+// overflow-visibleはスコア1点/5点時の上下はみ出し防止のために必要なため維持し、
+// overflow-x-hiddenでのクリップは採用しない(overflow-x/overflow-yの一方だけを
+// visible以外にすると、CSS Overflow仕様上もう一方のvisibleがautoとして計算され
+// 上下のはみ出し防止が効かなくなる場合があるため)。
+const LINE_CHART_X_INSET = 4
+const LINE_CHART_VIEW_BOX = `${-LINE_CHART_X_INSET} 0 ${100 + LINE_CHART_X_INSET * 2} 100`
 
 // 未記録日はnullで分断されるため、連続する区間だけを1本の折れ線にする
 // (存在しない推移を線でつないで捏造しないため)
@@ -313,7 +327,7 @@ export function HealthLogSummary() {
                       ) : (
                         <span
                           className="w-8 rounded-sm bg-neutral-500 dark:bg-neutral-400"
-                          style={{ height: `${scoreHeightPct(value)}%` }}
+                          style={{ height: `${scoreHeightPct(value, row.min, row.max)}%` }}
                         />
                       )}
                     </span>
@@ -321,8 +335,14 @@ export function HealthLogSummary() {
                 })
               ) : (
                 <div className="col-span-7 h-10">
-                  <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="h-full w-full overflow-visible">
-                    {segmentsFromPoints(scorePoints(dates.map((d) => pagesByDate.get(d)?.[row.key]))).map((seg, si) => (
+                  <svg viewBox={LINE_CHART_VIEW_BOX} preserveAspectRatio="none" className="h-full w-full overflow-visible">
+                    {segmentsFromPoints(
+                      scorePoints(
+                        dates.map((d) => pagesByDate.get(d)?.[row.key]),
+                        row.min,
+                        row.max,
+                      ),
+                    ).map((seg, si) => (
                       <polyline
                         key={si}
                         points={seg.map((p) => `${p.x},${p.y}`).join(' ')}
@@ -332,7 +352,11 @@ export function HealthLogSummary() {
                         className="stroke-neutral-500 dark:stroke-neutral-400"
                       />
                     ))}
-                    {scorePoints(dates.map((d) => pagesByDate.get(d)?.[row.key])).map((p, i) =>
+                    {scorePoints(
+                      dates.map((d) => pagesByDate.get(d)?.[row.key]),
+                      row.min,
+                      row.max,
+                    ).map((p, i) =>
                       p ? (
                         <circle
                           key={i}

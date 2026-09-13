@@ -15,6 +15,8 @@ export async function saveDailyPage(
     sleepQuality?: number
     morningCondition?: number
     motivation?: number
+    focusScore?: number
+    alcoholAmount?: number
     customFlags?: (boolean | undefined)[]
     bedTime?: string
     wakeTime?: string
@@ -31,6 +33,8 @@ export async function saveDailyPage(
     data.sleepQuality === undefined &&
     data.morningCondition === undefined &&
     data.motivation === undefined &&
+    data.focusScore === undefined &&
+    data.alcoholAmount === undefined &&
     customFlags.every((f) => f === undefined) &&
     data.bedTime === undefined &&
     data.wakeTime === undefined &&
@@ -49,6 +53,8 @@ export async function saveDailyPage(
     sleepQuality: data.sleepQuality,
     morningCondition: data.morningCondition,
     motivation: data.motivation,
+    focusScore: data.focusScore,
+    alcoholAmount: data.alcoholAmount,
     customFlags: customFlags.some((f) => f !== undefined) ? customFlags : undefined,
     bedTime: data.bedTime,
     wakeTime: data.wakeTime,

@@ -32,6 +32,8 @@ export interface HealthLog {
   sleepQuality: number | undefined
   morningCondition: number | undefined
   motivation: number | undefined
+  focusScore: number | undefined
+  alcoholAmount: number | undefined
   customFlags: (boolean | undefined)[]
   bedTime: string | undefined
   wakeTime: string | undefined
@@ -46,6 +48,8 @@ export interface DailyPageRecord {
   sleepQuality?: number
   morningCondition?: number
   motivation?: number
+  focusScore?: number
+  alcoholAmount?: number
   customFlags?: (boolean | undefined)[]
   bedTime?: string
   wakeTime?: string

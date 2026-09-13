@@ -8,16 +8,20 @@ interface ScoreInputProps {
   // Defaults to the 1-5 scale used by the original mood/condition scores.
   // Callers with a different range (e.g. meal count) can override it.
   options?: number[]
+  // Optional per-option button text (e.g. "3+" for a top-out value). Must
+  // line up with `options` by index; falls back to the option's own number
+  // when missing or when `labels` is omitted entirely.
+  labels?: string[]
 }
 
 const DEFAULT_SCORES = Array.from({ length: 5 }, (_, i) => i + 1)
 
-export function ScoreInput({ label, value, prevValue, onChange, options = DEFAULT_SCORES }: ScoreInputProps) {
+export function ScoreInput({ label, value, prevValue, onChange, options = DEFAULT_SCORES, labels }: ScoreInputProps) {
   return (
     <div className="space-y-1">
       <h3 className="text-sm font-medium text-neutral-500">{label}</h3>
       <div className="flex flex-wrap gap-1">
-        {options.map((score) => (
+        {options.map((score, i) => (
           <button
             key={score}
             type="button"
@@ -31,7 +35,7 @@ export function ScoreInput({ label, value, prevValue, onChange, options = DEFAUL
                   : 'border-neutral-300 dark:border-neutral-700'
             }`}
           >
-            {score}
+            {labels?.[i] ?? score}
           </button>
         ))}
       </div>

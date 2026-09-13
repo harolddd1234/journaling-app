@@ -94,6 +94,15 @@ function optScore(v: unknown): number | undefined {
   return r < 1 || r > 5 ? undefined : r
 }
 
+// alcoholAmount is 0-3 ("3+" is stored as 3). Same drop-the-field-not-the-
+// record policy as optScore above.
+function optAmount(v: unknown): number | undefined {
+  if (v == null) return undefined
+  if (typeof v !== 'number' || !Number.isFinite(v)) return undefined
+  const r = Math.round(v)
+  return r < 0 || r > 3 ? undefined : r
+}
+
 function optMinutes(v: unknown): number | undefined {
   if (typeof v !== 'number' || !Number.isFinite(v)) return undefined
   return Math.min(99, Math.max(0, Math.round(v)))
@@ -211,6 +220,8 @@ function validateDailyPage(raw: unknown, i: number): DailyPageRecord {
     sleepQuality: optScore(o.sleepQuality),
     morningCondition: optScore(o.morningCondition),
     motivation: optScore(o.motivation),
+    focusScore: optScore(o.focusScore),
+    alcoholAmount: optAmount(o.alcoholAmount),
     customFlags: customFlags.some((f) => f !== undefined) ? customFlags : undefined,
     bedTime: optTime(o.bedTime),
     wakeTime: optTime(o.wakeTime),

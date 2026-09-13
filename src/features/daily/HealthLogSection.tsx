@@ -115,6 +115,20 @@ export const HealthLogSection = memo(function HealthLogSection({
         prevValue={prevValue?.moodScore}
         onChange={(v) => patch({ moodScore: v })}
       />
+      <ScoreInput
+        label="集中力"
+        value={value.focusScore}
+        prevValue={prevValue?.focusScore}
+        onChange={(v) => patch({ focusScore: v })}
+      />
+      <ScoreInput
+        label="飲酒量"
+        value={value.alcoholAmount}
+        prevValue={prevValue?.alcoholAmount}
+        onChange={(v) => patch({ alcoholAmount: v })}
+        options={[0, 1, 2, 3]}
+        labels={['0', '1', '2', '3+']}
+      />
       {customFlagLabels.map((flag, i) =>
         flag.visible && flag.label.trim() !== '' ? (
           <YesNoInput

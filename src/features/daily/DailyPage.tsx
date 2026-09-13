@@ -15,6 +15,8 @@ const EMPTY_HEALTH_LOG: HealthLog = {
   sleepQuality: undefined,
   morningCondition: undefined,
   motivation: undefined,
+  focusScore: undefined,
+  alcoholAmount: undefined,
   customFlags: normalizeCustomFlags(undefined),
   bedTime: undefined,
   wakeTime: undefined,
@@ -44,14 +46,17 @@ interface PendingSave {
 // here rather than silently becoming today's saved value. activityStartMinutes
 // is a freshly-measured duration each day (not a carried-over clock time), so
 // it belongs in this same "no fallback" bucket despite being a plain number
-// input. highlight is excluded entirely since it's the record-completion
-// signal and must never be prefilled.
+// input. focusScore/alcoholAmount are new fixed fields in the same bucket
+// (fresh per-day scores, not carried-over state). highlight is excluded
+// entirely since it's the record-completion signal and must never be prefilled.
 function withPrevFallback(today: DailyPageRecord | undefined, prev: DailyPageRecord | undefined): HealthLog {
   return {
     moodScore: today?.moodScore,
     sleepQuality: today?.sleepQuality,
     morningCondition: today?.morningCondition,
     motivation: today?.motivation,
+    focusScore: today?.focusScore,
+    alcoholAmount: today?.alcoholAmount,
     customFlags: normalizeCustomFlags(today?.customFlags),
     bedTime: today?.bedTime ?? prev?.bedTime,
     wakeTime: today?.wakeTime ?? prev?.wakeTime,
@@ -109,6 +114,8 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
       sleepQuality: pending.healthLog.sleepQuality,
       morningCondition: pending.healthLog.morningCondition,
       motivation: pending.healthLog.motivation,
+      focusScore: pending.healthLog.focusScore,
+      alcoholAmount: pending.healthLog.alcoholAmount,
       customFlags: pending.healthLog.customFlags,
       bedTime: pending.healthLog.bedTime,
       wakeTime: pending.healthLog.wakeTime,
