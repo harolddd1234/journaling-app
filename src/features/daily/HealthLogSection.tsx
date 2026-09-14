@@ -1,6 +1,6 @@
 import { memo } from 'react'
 import type { CustomFlagLabel, HealthLog } from '@/db/types'
-import { ScoreInput } from './ScoreInput'
+import { ScoreInput } from '@/components/ScoreInput'
 import { YesNoInput } from './YesNoInput'
 
 interface HealthLogSectionProps {

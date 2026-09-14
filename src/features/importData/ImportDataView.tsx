@@ -27,7 +27,6 @@ const TABLE_LABELS: Record<ExportTableName, string> = {
   monthlyPages: '月次ページ（目標・改善項目）',
   dailyPages: '日次記録',
   habitResults: '習慣の記録',
-  reviewInsights: '週次レビュー',
   appSettings: 'アプリ設定',
 }
 

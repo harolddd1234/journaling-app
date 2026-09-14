@@ -11,6 +11,12 @@ export interface HabitRecord {
 export interface GoalItem {
   id: string
   text: string
+  // Free-text notes and a self-rated 1-10 progress level, both optional and
+  // edited from the goal detail page (2026-09-14). achievementLevel starts as
+  // a fixed 1-10 scale (reusing ScoreInput) rather than free text; whether
+  // that's the right granularity will be judged after some real use.
+  detailText?: string
+  achievementLevel?: number
 }
 
 export interface ImprovementMetric {
@@ -65,25 +71,6 @@ export interface HabitResultRecord {
   habitId: string
   status: HabitResultStatus
   memo?: string
-}
-
-export type ReviewPeriodType = 'WEEKLY'
-
-export interface ReviewInsightRecord {
-  insightId: string
-  periodType: ReviewPeriodType
-  periodKey: string
-  recurringMistakes: string
-  improvements: string
-  nextWeekFocus: string
-  generatedAt: string
-  edited: boolean
-}
-
-export interface ApiKeySettingsRecord {
-  id: 'anthropic'
-  apiKey: string
-  updatedAt: string
 }
 
 export interface CustomFlagLabel {

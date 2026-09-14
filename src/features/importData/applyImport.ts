@@ -27,12 +27,11 @@ function diffFor(fileKeys: (string | number)[], existing: (string | number)[]): 
 
 // rows must already be narrowed to the selected tables and range-filtered.
 async function computeDiff(rows: ExportData): Promise<ImportDiff> {
-  const [hk, mk, dk, rk, ik, ak] = await Promise.all([
+  const [hk, mk, dk, rk, ak] = await Promise.all([
     db.habits.toCollection().primaryKeys(),
     db.monthlyPages.toCollection().primaryKeys(),
     db.dailyPages.toCollection().primaryKeys(),
     db.habitResults.toCollection().primaryKeys(),
-    db.reviewInsights.toCollection().primaryKeys(),
     db.appSettings.toCollection().primaryKeys(),
   ])
   return {
@@ -40,7 +39,6 @@ async function computeDiff(rows: ExportData): Promise<ImportDiff> {
     monthlyPages: diffFor(rows.monthlyPages.map((r) => r.monthId), mk),
     dailyPages: diffFor(rows.dailyPages.map((r) => r.date), dk),
     habitResults: diffFor(rows.habitResults.map((r) => r.id), rk),
-    reviewInsights: diffFor(rows.reviewInsights.map((r) => r.insightId), ik),
     appSettings: diffFor(rows.appSettings.map((r) => r.id), ak),
   }
 }
@@ -50,7 +48,6 @@ async function putAll(rows: ExportData): Promise<void> {
   if (rows.monthlyPages.length) await db.monthlyPages.bulkPut(rows.monthlyPages)
   if (rows.dailyPages.length) await db.dailyPages.bulkPut(rows.dailyPages)
   if (rows.habitResults.length) await db.habitResults.bulkPut(rows.habitResults)
-  if (rows.reviewInsights.length) await db.reviewInsights.bulkPut(rows.reviewInsights)
   if (rows.appSettings.length) await db.appSettings.bulkPut(rows.appSettings)
 }
 
@@ -119,7 +116,7 @@ export async function applyImport(args: ApplyImportArgs): Promise<ApplyImportRes
   // inside, so Dexie won't auto-commit it early.
   const applied = await db.transaction(
     'rw',
-    [db.habits, db.monthlyPages, db.dailyPages, db.habitResults, db.reviewInsights, db.appSettings],
+    [db.habits, db.monthlyPages, db.dailyPages, db.habitResults, db.appSettings],
     async () => {
       const counted = await computeDiff(rows)
       await putAll(rows)

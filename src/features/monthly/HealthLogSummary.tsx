@@ -321,12 +321,12 @@ export function HealthLogSummary() {
                 dates.map((date) => {
                   const value = pagesByDate.get(date)?.[row.key]
                   return (
-                    <span key={date} className="flex h-10 items-end justify-center">
+                    <span key={date} className="flex h-10 min-w-0 items-end justify-center">
                       {value === undefined ? (
                         <span className="text-neutral-300 dark:text-neutral-700">・</span>
                       ) : (
                         <span
-                          className="w-8 rounded-sm bg-neutral-500 dark:bg-neutral-400"
+                          className="w-full max-w-8 rounded-sm bg-neutral-500 dark:bg-neutral-400"
                           style={{ height: `${scoreHeightPct(value, row.min, row.max)}%` }}
                         />
                       )}

@@ -11,7 +11,6 @@ import type {
   HabitResultRecord,
   ImprovementMetric,
   MonthlyPageRecord,
-  ReviewInsightRecord,
 } from '@/db/types'
 
 // A backup file larger than this is refused before we ever hand it to
@@ -174,9 +173,23 @@ function validateHabit(raw: unknown, i: number): HabitRecord {
   }
 }
 
+function optAchievementLevel(v: unknown): number | undefined {
+  if (v == null) return undefined
+  if (typeof v !== 'number' || !Number.isFinite(v)) return undefined
+  const r = Math.round(v)
+  return r < 1 || r > 10 ? undefined : r
+}
+
 function validateGoalItem(raw: unknown, loc: string): GoalItem {
   const o = reqObject(raw, loc)
-  return { id: reqNonEmptyString(o.id, `${loc}.id`), text: optString(o.text, `${loc}.text`) }
+  const detailText = o.detailText == null ? undefined : optString(o.detailText, `${loc}.detailText`)
+  const achievementLevel = optAchievementLevel(o.achievementLevel)
+  return {
+    id: reqNonEmptyString(o.id, `${loc}.id`),
+    text: optString(o.text, `${loc}.text`),
+    ...(detailText ? { detailText } : {}),
+    ...(achievementLevel !== undefined ? { achievementLevel } : {}),
+  }
 }
 
 function validateMetric(raw: unknown, loc: string): ImprovementMetric {
@@ -250,21 +263,6 @@ function validateHabitResult(
   }
 }
 
-function validateReviewInsight(raw: unknown, i: number): ReviewInsightRecord {
-  const o = reqObject(raw, `reviewInsights[${i}]`)
-  const periodKey = reqNonEmptyString(o.periodKey, `reviewInsights[${i}].periodKey`)
-  return {
-    insightId: `WEEKLY_${periodKey}`,
-    periodType: 'WEEKLY',
-    periodKey,
-    recurringMistakes: optString(o.recurringMistakes, `reviewInsights[${i}].recurringMistakes`),
-    improvements: optString(o.improvements, `reviewInsights[${i}].improvements`),
-    nextWeekFocus: optString(o.nextWeekFocus, `reviewInsights[${i}].nextWeekFocus`),
-    generatedAt: optString(o.generatedAt, `reviewInsights[${i}].generatedAt`, new Date().toISOString()),
-    edited: optBool(o.edited),
-  }
-}
-
 function validateCustomFlagLabels(v: unknown): CustomFlagLabel[] {
   const src = Array.isArray(v) ? v : []
   const coerced = src.map((x): CustomFlagLabel => {
@@ -301,7 +299,6 @@ interface RawTables {
   monthlyPages: Record<string, unknown>[]
   dailyPages: Record<string, unknown>[]
   habitResults: Record<string, unknown>[]
-  reviewInsights: Record<string, unknown>[]
   appSettings: Record<string, unknown>[]
 }
 
@@ -364,7 +361,6 @@ export function parseImportText(text: string, fileSize: number, currentSchemaVer
     monthlyPages: rawTableArray(data, 'monthlyPages'),
     dailyPages: rawTableArray(data, 'dailyPages'),
     habitResults: rawTableArray(data, 'habitResults'),
-    reviewInsights: rawTableArray(data, 'reviewInsights'),
     appSettings: rawTableArray(data, 'appSettings'),
   }
 
@@ -390,7 +386,6 @@ export function parseImportText(text: string, fileSize: number, currentSchemaVer
     monthlyPages: migrated.monthlyPages.map(validateMonthlyPage),
     dailyPages: migrated.dailyPages.map(validateDailyPage),
     habitResults,
-    reviewInsights: migrated.reviewInsights.map(validateReviewInsight),
     appSettings: validateAppSettings(migrated.appSettings),
   }
 
@@ -414,7 +409,6 @@ export interface ImportSelection {
   monthlyPages: boolean
   dailyPages: boolean
   habitResults: boolean
-  reviewInsights: boolean
   appSettings: boolean
 }
 
@@ -433,7 +427,6 @@ export function fullSelection(): ImportSelection {
     monthlyPages: true,
     dailyPages: true,
     habitResults: true,
-    reviewInsights: true,
     appSettings: true,
   }
 }
@@ -475,7 +468,6 @@ export function selectedRows(
     monthlyPages: selection.monthlyPages ? data.monthlyPages : [],
     dailyPages: selection.dailyPages ? data.dailyPages.filter((p) => inRange(p.date, range)) : [],
     habitResults: selection.habitResults ? data.habitResults.filter((r) => inRange(r.date, range)) : [],
-    reviewInsights: selection.reviewInsights ? data.reviewInsights : [],
     appSettings: selection.appSettings ? data.appSettings : [],
   }
 }

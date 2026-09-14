@@ -6,7 +6,7 @@ import { applyImport, previewImportDiff } from './applyImport'
 const CURRENT = 6
 
 function withDefaults(d: Partial<Record<string, unknown[]>>): Record<string, unknown[]> {
-  return { habits: [], monthlyPages: [], dailyPages: [], habitResults: [], reviewInsights: [], appSettings: [], ...d }
+  return { habits: [], monthlyPages: [], dailyPages: [], habitResults: [], appSettings: [], ...d }
 }
 
 function makeParsed(d: Partial<Record<string, unknown[]>>) {

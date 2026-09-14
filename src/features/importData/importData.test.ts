@@ -19,7 +19,6 @@ function envelope(data: Partial<Record<string, unknown[]>>, schemaVersion: numbe
     monthlyPages: [],
     dailyPages: [],
     habitResults: [],
-    reviewInsights: [],
     appSettings: [],
     ...data,
   }
@@ -189,24 +188,20 @@ describe('parseImportText — record validation & normalization', () => {
     expect(res.warnings[0]).toContain('1 件')
   })
 
-  it('rebuilds reviewInsights.insightId from periodKey', () => {
-    const res = parse(
+  it('keeps achievementLevel within 1-10 and drops out-of-range values', () => {
+    const inRange = parse(
       envelope({
-        reviewInsights: [
-          {
-            insightId: 'nope',
-            periodKey: '2026-W33',
-            periodType: 'WEEKLY',
-            recurringMistakes: '',
-            improvements: '',
-            nextWeekFocus: '',
-            generatedAt: '',
-            edited: false,
-          },
-        ],
+        monthlyPages: [{ monthId: '2026-08', goals: [{ id: 'g1', text: 'x', achievementLevel: 10 }] }],
       }),
     )
-    expect(res.data.reviewInsights[0].insightId).toBe('WEEKLY_2026-W33')
+    expect(inRange.data.monthlyPages[0].goals[0].achievementLevel).toBe(10)
+
+    const outOfRange = parse(
+      envelope({
+        monthlyPages: [{ monthId: '2026-08', goals: [{ id: 'g1', text: 'x', achievementLevel: 11 }] }],
+      }),
+    )
+    expect(outOfRange.data.monthlyPages[0].goals[0].achievementLevel).toBeUndefined()
   })
 
   it("keeps only the id='app' row of appSettings", () => {
@@ -261,7 +256,6 @@ describe('selection & range helpers', () => {
       { date: '2026-08-20', highlight: 'c', storyEntries: [], updatedAt: '' },
     ],
     habitResults: [{ id: '2026-08-05_h1', date: '2026-08-05', habitId: 'h1', status: 'ATTACK' }],
-    reviewInsights: [],
     appSettings: [],
   }
 

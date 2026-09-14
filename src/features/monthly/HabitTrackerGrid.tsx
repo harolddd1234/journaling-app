@@ -14,7 +14,6 @@ interface HabitTrackerGridProps {
   habitResults: HabitResultRecord[]
   habitLimit: number
   onOpenSettings: () => void
-  onOpenWeeklyReview: () => void
   onOpenDailyDate: (date: string) => void
 }
 
@@ -35,7 +34,6 @@ export function HabitTrackerGrid({
   habitResults,
   habitLimit,
   onOpenSettings,
-  onOpenWeeklyReview,
   onOpenDailyDate,
 }: HabitTrackerGridProps) {
   const [open, setOpen] = useState(true)
@@ -56,9 +54,6 @@ export function HabitTrackerGrid({
         <span>習慣トラッカー</span>
       </button>
       <div className="flex items-center gap-3">
-        <button type="button" onClick={onOpenWeeklyReview} className="text-xs text-neutral-400 underline">
-          週次レビュー
-        </button>
         {/* 鉛筆=編集の慣習に寄せ、⚙(アプリ全体設定)との混同を避ける。タップ領域は
             絵文字グリフ自体の見た目より広く確保する(-m-2 p-2)。 */}
         <button

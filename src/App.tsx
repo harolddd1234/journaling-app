@@ -4,7 +4,6 @@ import { ensureHabitsSeeded } from '@/db/habits'
 import { getAppSettings, shouldPromptWeeklyExport } from '@/db/appSettings'
 import { getDailyPage } from '@/db/dailyPages'
 import { currentMonthId, todayStr } from '@/lib/date'
-import { currentWeekKey } from '@/lib/week'
 import { SoftReminderBanner } from '@/components/SoftReminderBanner'
 import { ExportReminderModal } from '@/components/ExportReminderModal'
 import { MonthlyPage } from '@/features/monthly/MonthlyPage'
@@ -12,15 +11,20 @@ import { DailyPage } from '@/features/daily/DailyPage'
 import { HabitSettingsForm } from '@/features/settings/HabitSettingsForm'
 import { AppSettingsForm } from '@/features/settings/AppSettingsForm'
 import { ImportDataView } from '@/features/importData/ImportDataView'
-import { WeeklyReviewPage } from '@/features/weeklyReview/WeeklyReviewPage'
+import { GoalDetailPage } from '@/features/monthly/GoalDetailPage'
 
-type View = 'monthly' | 'daily' | 'settings' | 'appSettings' | 'weeklyReview' | 'import'
+type View = 'monthly' | 'daily' | 'settings' | 'appSettings' | 'import' | 'goalDetail'
+
+interface GoalDetailTarget {
+  monthId: string
+  goalId: string
+}
 
 function App() {
   const [view, setView] = useState<View>('monthly')
   const [monthId, setMonthId] = useState(currentMonthId())
   const [date, setDate] = useState(todayStr())
-  const [weekKey, setWeekKey] = useState(currentWeekKey())
+  const [goalDetailTarget, setGoalDetailTarget] = useState<GoalDetailTarget | null>(null)
   const [initialized, setInitialized] = useState(false)
 
   const appSettings = useLiveQuery(() => getAppSettings(), [])
@@ -75,7 +79,10 @@ function App() {
             setDate(d)
             setView('daily')
           }}
-          onOpenWeeklyReview={() => setView('weeklyReview')}
+          onOpenGoalDetail={(goalId) => {
+            setGoalDetailTarget({ monthId, goalId })
+            setView('goalDetail')
+          }}
         />
       )}
 
@@ -93,11 +100,11 @@ function App() {
 
       {view === 'import' && <ImportDataView onBack={() => setView('appSettings')} />}
 
-      {view === 'weeklyReview' && (
-        <WeeklyReviewPage
-          weekKey={weekKey}
-          onChangeWeek={setWeekKey}
-          onOpenMonthly={() => setView('monthly')}
+      {view === 'goalDetail' && goalDetailTarget && (
+        <GoalDetailPage
+          monthId={goalDetailTarget.monthId}
+          goalId={goalDetailTarget.goalId}
+          onBack={() => setView('monthly')}
         />
       )}
     </div>

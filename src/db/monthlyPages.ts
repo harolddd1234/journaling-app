@@ -41,6 +41,24 @@ export async function updateGoals(monthId: string, goals: GoalItem[]): Promise<v
   })
 }
 
+// Patches a single goal's detail fields without touching the rest of the
+// array, unlike updateGoals (full-array replace). Keeping the two separate
+// avoids a race where a stale full-array write from one caller clobbers a
+// concurrent single-field edit from the other.
+export async function updateGoalDetail(
+  monthId: string,
+  goalId: string,
+  patch: { detailText?: string; achievementLevel?: number },
+): Promise<void> {
+  await ensureMonthlyPage(monthId)
+  const page = await getMonthlyPage(monthId)
+  const goals = page.goals.map((g) => (g.id === goalId ? { ...g, ...patch } : g))
+  await db.monthlyPages.update(monthId, {
+    goals,
+    updatedAt: new Date().toISOString(),
+  })
+}
+
 export async function setTopGoals(monthId: string, topGoalIds: string[]): Promise<void> {
   await ensureMonthlyPage(monthId)
   const bounded = topGoalIds.slice(0, MAX_TOP_GOALS)

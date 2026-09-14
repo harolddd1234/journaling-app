@@ -1,25 +1,11 @@
 import { db } from './schema'
-import type {
-  AppSettingsRecord,
-  DailyPageRecord,
-  HabitRecord,
-  HabitResultRecord,
-  MonthlyPageRecord,
-  ReviewInsightRecord,
-} from './types'
+import type { AppSettingsRecord, DailyPageRecord, HabitRecord, HabitResultRecord, MonthlyPageRecord } from './types'
 
-// The six user-data tables that round-trip through export/import.
-// apiKeySettings is deliberately excluded: it holds the user's Anthropic API
-// key, which should not end up inside a backup file that might be shared or
-// stored elsewhere. _importSnapshots is internal bookkeeping, never exported.
-export const EXPORT_TABLE_NAMES = [
-  'habits',
-  'monthlyPages',
-  'dailyPages',
-  'habitResults',
-  'reviewInsights',
-  'appSettings',
-] as const
+// The five user-data tables that round-trip through export/import.
+// apiKeySettings held the user's Anthropic API key and was deliberately
+// excluded even before its removal (2026-09-14, weekly review feature
+// deleted). _importSnapshots is internal bookkeeping, never exported.
+export const EXPORT_TABLE_NAMES = ['habits', 'monthlyPages', 'dailyPages', 'habitResults', 'appSettings'] as const
 
 export type ExportTableName = (typeof EXPORT_TABLE_NAMES)[number]
 
@@ -28,7 +14,6 @@ export interface ExportData {
   monthlyPages: MonthlyPageRecord[]
   dailyPages: DailyPageRecord[]
   habitResults: HabitResultRecord[]
-  reviewInsights: ReviewInsightRecord[]
   appSettings: AppSettingsRecord[]
 }
 
@@ -42,15 +27,14 @@ export interface ExportEnvelope {
 }
 
 export async function exportAllData(): Promise<ExportData> {
-  const [habits, monthlyPages, dailyPages, habitResults, reviewInsights, appSettings] = await Promise.all([
+  const [habits, monthlyPages, dailyPages, habitResults, appSettings] = await Promise.all([
     db.habits.toArray(),
     db.monthlyPages.toArray(),
     db.dailyPages.toArray(),
     db.habitResults.toArray(),
-    db.reviewInsights.toArray(),
     db.appSettings.toArray(),
   ])
-  return { habits, monthlyPages, dailyPages, habitResults, reviewInsights, appSettings }
+  return { habits, monthlyPages, dailyPages, habitResults, appSettings }
 }
 
 export async function buildExportEnvelope(): Promise<ExportEnvelope> {

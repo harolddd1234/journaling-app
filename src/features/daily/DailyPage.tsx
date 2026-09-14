@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { getDailyPage, saveDailyPage } from '@/db/dailyPages'
 import { getAppSettings } from '@/db/appSettings'
-import { addDays } from '@/lib/date'
+import { getMonthlyPage } from '@/db/monthlyPages'
+import { addDays, toMonthId } from '@/lib/date'
 import { normalizeCustomFlagLabels, normalizeCustomFlags } from '@/lib/customFlags'
 import type { DailyPageRecord, HealthLog } from '@/db/types'
 import { HighlightInput } from './HighlightInput'
@@ -75,6 +76,9 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
   const [habitTrackerOpen, setHabitTrackerOpen] = useState(false)
   const [saveStatus, setSaveStatus] = useState<'idle' | 'pending' | 'saved'>('idle')
   const appSettings = useLiveQuery(() => getAppSettings(), [])
+  const monthId = toMonthId(date)
+  const monthlyPage = useLiveQuery(() => getMonthlyPage(monthId), [monthId])
+  const topGoals = monthlyPage?.goals.filter((g) => monthlyPage.topGoalIds.includes(g.id))
   // Stable reference unless appSettings actually changes, so the memoized
   // HealthLogSection doesn't re-render on every keystroke elsewhere (the
   // `?? normalize(undefined)` fallback would otherwise be a fresh array each render).
@@ -219,6 +223,12 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
       <button type="button" onClick={onOpenMonthly} className="text-sm underline">
         月次ページへ
       </button>
+
+      {topGoals && topGoals.length > 0 && (
+        <p className="truncate text-xs text-neutral-400">
+          今月の目標: {topGoals.map((g) => g.text).join('　/　')}
+        </p>
+      )}
 
       <HighlightInput value={highlight} onChange={setHighlight} />
 

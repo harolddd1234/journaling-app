@@ -19,7 +19,7 @@ interface MonthlyPageProps {
   onOpenAppSettings: () => void
   onOpenDaily: () => void
   onOpenDailyDate: (date: string) => void
-  onOpenWeeklyReview: () => void
+  onOpenGoalDetail: (goalId: string) => void
 }
 
 export function MonthlyPage({
@@ -29,7 +29,7 @@ export function MonthlyPage({
   onOpenAppSettings,
   onOpenDaily,
   onOpenDailyDate,
-  onOpenWeeklyReview,
+  onOpenGoalDetail,
 }: MonthlyPageProps) {
   useEffect(() => {
     void ensureMonthlyPage(monthId)
@@ -73,7 +73,7 @@ export function MonthlyPage({
         今日を記録する
       </button>
 
-      <GoalsList monthId={monthId} monthlyPage={monthlyPage} />
+      <GoalsList monthId={monthId} monthlyPage={monthlyPage} onOpenGoalDetail={onOpenGoalDetail} />
       <ImprovementMetrics monthId={monthId} monthlyPage={monthlyPage} metricsLimit={metricsLimit} />
       <HealthLogSummary />
       {/* 表示専用化(2026-09-08)に伴い、月目標・改善項目・体調ログサマリーが
@@ -84,7 +84,6 @@ export function MonthlyPage({
         habitResults={habitResults}
         habitLimit={habitLimit}
         onOpenSettings={onOpenSettings}
-        onOpenWeeklyReview={onOpenWeeklyReview}
         onOpenDailyDate={onOpenDailyDate}
       />
     </div>

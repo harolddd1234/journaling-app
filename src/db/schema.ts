@@ -1,6 +1,5 @@
 import Dexie, { type Table } from 'dexie'
 import type {
-  ApiKeySettingsRecord,
   AppSettingsRecord,
   CustomFlagLabel,
   DailyPageRecord,
@@ -8,7 +7,6 @@ import type {
   HabitResultRecord,
   ImportSnapshotRecord,
   MonthlyPageRecord,
-  ReviewInsightRecord,
 } from './types'
 import { HABIT_LIMIT_DEFAULT, IMPROVEMENT_METRICS_LIMIT_DEFAULT } from '@/lib/constants'
 
@@ -17,8 +15,6 @@ export class JournalDB extends Dexie {
   monthlyPages!: Table<MonthlyPageRecord, string>
   dailyPages!: Table<DailyPageRecord, string>
   habitResults!: Table<HabitResultRecord, string>
-  reviewInsights!: Table<ReviewInsightRecord, string>
-  apiKeySettings!: Table<ApiKeySettingsRecord, string>
   appSettings!: Table<AppSettingsRecord, string>
   _importSnapshots!: Table<ImportSnapshotRecord, number>
 
@@ -134,6 +130,15 @@ export class JournalDB extends Dexie {
             delete record.gratitudeNotes
           })
       })
+    // reviewInsights/apiKeySettings (in-app AI weekly review) removed: the
+    // user replaced it with an external Claude.ai + Google Drive half-automated
+    // analysis flow. stores({ ...: null }) deletes the object stores (and all
+    // their data) outright, same pattern as every other physical deletion in
+    // this file, just applied to whole tables instead of record fields.
+    this.version(8).stores({
+      reviewInsights: null,
+      apiKeySettings: null,
+    })
   }
 }
 
