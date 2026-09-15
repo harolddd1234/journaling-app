@@ -111,6 +111,17 @@ function optTime(v: unknown): string | undefined {
   return typeof v === 'string' && TIME_RE.test(v) ? v : undefined
 }
 
+// 真に任意な文字列フィールド用。optStringと違い、欠落時は空文字ではなく
+// undefinedを返す(「一度も表示していない」等の未設定状態と、空文字を区別する
+// フィールドで使う)。
+function optStringOrUndefined(v: unknown): string | undefined {
+  return typeof v === 'string' ? v : undefined
+}
+
+function optDate(v: unknown): string | undefined {
+  return typeof v === 'string' && DATE_RE.test(v) ? v : undefined
+}
+
 function clampLimit(v: unknown, max: number, fallback: number): number {
   if (typeof v !== 'number' || !Number.isFinite(v)) return fallback
   return Math.min(max, Math.max(1, Math.round(v)))
@@ -287,6 +298,12 @@ function validateAppSettings(raw: unknown[]): AppSettingsRecord[] {
       customFlagLabels: validateCustomFlagLabels(o.customFlagLabels),
       sleepBedTimeThreshold: optTime(o.sleepBedTimeThreshold) ?? '00:00',
       sleepWakeTimeThreshold: optTime(o.sleepWakeTimeThreshold) ?? '07:00',
+      // lastExportPromptWeekKey は2026-09-09追加時からこの検証に含まれておら
+      // ず、インポートのたびに無条件で失われる既存バグだった(2026-09-15レ
+      // ビューで発見・修正)。lastDailyMessageId/Date も同じ理由で追加する。
+      lastExportPromptWeekKey: optStringOrUndefined(o.lastExportPromptWeekKey),
+      lastDailyMessageId: optStringOrUndefined(o.lastDailyMessageId),
+      lastDailyMessageDate: optDate(o.lastDailyMessageDate),
       updatedAt: optString(o.updatedAt, 'appSettings.updatedAt', new Date().toISOString()),
     },
   ]

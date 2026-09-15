@@ -9,6 +9,9 @@ import {
 } from '@/lib/constants'
 import { normalizeCustomFlagLabels } from '@/lib/customFlags'
 import { currentWeekKey } from '@/lib/week'
+import { todayStr } from '@/lib/date'
+import { DAILY_MESSAGES } from '@/lib/dailyMessages'
+import { pickDailyMessage } from '@/lib/dailyMessageSelection'
 import type { AppSettingsRecord, CustomFlagLabel } from './types'
 
 const SETTINGS_ID = 'app' as const
@@ -59,6 +62,19 @@ export function shouldPromptWeeklyExport(
 // next week.
 export async function markWeeklyExportPromptShown(): Promise<void> {
   await updateAppSettings({ lastExportPromptWeekKey: currentWeekKey() })
+}
+
+// 「今日のひとこと」を、appSettings.lastDailyMessageDateが今日と一致しない
+// (=まだ今日ぶんを確定していない)場合にのみ選定して書き込む。一致する場合は
+// 何もしない(同日中の再読み込みで結果がぶれないようにするための冪等ガード。
+// ensureHabitsSeededと同じ「呼び出し側は毎回呼んでよく、内部で不要な書き込みを
+// スキップする」設計)。
+export async function ensureDailyMessageForToday(): Promise<void> {
+  const settings = await getAppSettings()
+  const today = todayStr()
+  if (settings.lastDailyMessageDate === today) return
+  const picked = pickDailyMessage(today, DAILY_MESSAGES, settings.lastDailyMessageId)
+  await updateAppSettings({ lastDailyMessageId: picked.id, lastDailyMessageDate: today })
 }
 
 // Non-destructive per-slot visibility toggle. Unlike renameCustomFlag below,

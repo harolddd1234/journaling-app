@@ -15,3 +15,20 @@ body {
   padding-left: env(safe-area-inset-left);
   padding-right: env(safe-area-inset-right);
 }
+
+/* MarqueeText: シームレスループ用。複製した2コピー分の幅ちょうど半分だけ
+   translateXすることで、繋ぎ目のない無限スクロールに見せる。 */
+@keyframes marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-marquee {
+  animation-name: marquee;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}

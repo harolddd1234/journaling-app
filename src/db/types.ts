@@ -86,6 +86,8 @@ export interface AppSettingsRecord {
   sleepBedTimeThreshold: string
   sleepWakeTimeThreshold: string
   lastExportPromptWeekKey?: string
+  lastDailyMessageId?: string
+  lastDailyMessageDate?: string
   updatedAt: string
 }
 

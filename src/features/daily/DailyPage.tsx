@@ -6,6 +6,7 @@ import { getMonthlyPage } from '@/db/monthlyPages'
 import { addDays, toMonthId } from '@/lib/date'
 import { normalizeCustomFlagLabels, normalizeCustomFlags } from '@/lib/customFlags'
 import type { DailyPageRecord, HealthLog } from '@/db/types'
+import { MarqueeText } from '@/components/MarqueeText'
 import { HighlightInput } from './HighlightInput'
 import { StorySection } from './StorySection'
 import { HealthLogSection } from './HealthLogSection'
@@ -225,9 +226,10 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
       </button>
 
       {topGoals && topGoals.length > 0 && (
-        <p className="truncate text-xs text-neutral-400">
-          今月の目標: {topGoals.map((g) => g.text).join('　/　')}
-        </p>
+        <MarqueeText
+          text={`今月の目標: ${topGoals.map((g) => g.text).join('　/　')}`}
+          className="text-xs text-neutral-400"
+        />
       )}
 
       <HighlightInput value={highlight} onChange={setHighlight} />

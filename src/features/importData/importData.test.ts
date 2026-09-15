@@ -230,6 +230,26 @@ describe('parseImportText — record validation & normalization', () => {
     expect(res.data.appSettings[0].habitTrackerLimit).toBe(10)
     expect(res.data.appSettings[0].improvementMetricsLimit).toBe(1)
   })
+
+  // lastExportPromptWeekKeyは2026-09-09追加時からこの検証で欠落しており、
+  // インポートのたびに無条件で失われていた(2026-09-15レビューで発見・修正)。
+  it('keeps lastExportPromptWeekKey and lastDailyMessage fields across import', () => {
+    const res = parse(
+      envelope({
+        appSettings: [
+          { id: 'app', lastExportPromptWeekKey: '2026-W37', lastDailyMessageId: 'msg-01', lastDailyMessageDate: '2026-09-15' },
+        ],
+      }),
+    )
+    expect(res.data.appSettings[0].lastExportPromptWeekKey).toBe('2026-W37')
+    expect(res.data.appSettings[0].lastDailyMessageId).toBe('msg-01')
+    expect(res.data.appSettings[0].lastDailyMessageDate).toBe('2026-09-15')
+  })
+
+  it('drops lastDailyMessageDate when malformed but keeps the record valid', () => {
+    const res = parse(envelope({ appSettings: [{ id: 'app', lastDailyMessageDate: 'not-a-date' }] }))
+    expect(res.data.appSettings[0].lastDailyMessageDate).toBeUndefined()
+  })
 })
 
 describe('shape migration', () => {
