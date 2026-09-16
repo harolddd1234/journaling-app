@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { getHabits } from '@/db/habits'
 import { getHabitResultsForMonth } from '@/db/habitResults'
@@ -8,6 +8,8 @@ import { addMonths, todayStr } from '@/lib/date'
 import { HABIT_LIMIT_DEFAULT, IMPROVEMENT_METRICS_LIMIT_DEFAULT } from '@/lib/constants'
 import { DAILY_MESSAGES } from '@/lib/dailyMessages'
 import { WeeklyDots } from '@/components/WeeklyDots'
+import { MarqueeText } from '@/components/MarqueeText'
+import { DailyMessageModal } from '@/components/DailyMessageModal'
 import { HabitTrackerGrid } from './HabitTrackerGrid'
 import { GoalsList } from './GoalsList'
 import { ImprovementMetrics } from './ImprovementMetrics'
@@ -52,8 +54,9 @@ export function MonthlyPage({
   const metricsLimit = appSettings?.improvementMetricsLimit ?? IMPROVEMENT_METRICS_LIMIT_DEFAULT
   const dailyMessage =
     appSettings?.lastDailyMessageDate === todayStr()
-      ? DAILY_MESSAGES.find((m) => m.id === appSettings.lastDailyMessageId)?.text
+      ? DAILY_MESSAGES.find((m) => m.id === appSettings.lastDailyMessageId)
       : undefined
+  const [messageModalOpen, setMessageModalOpen] = useState(false)
 
   if (!monthlyPage || !habits || !habitResults) {
     return <p className="p-4 text-sm text-neutral-500">読み込み中...</p>
@@ -83,12 +86,30 @@ export function MonthlyPage({
         </div>
 
         {dailyMessage !== undefined && (
-          // ボタンではなく素のテキスト(cursor-default指定)として実装し、直下
-          // の「今日を記録する」ボタンとの誤操作を招かないようにする。斜体で
-          // 引用風にし、無機質な目標ミニ表示・強めの目標見出しのどちらとも
-          // 視覚的に競合しないトーンにする(UI/UXレビュー反映、2026-09-15ユー
-          // ザー確認)。
-          <p className="cursor-default text-sm italic text-neutral-500 dark:text-neutral-400">{dailyMessage}</p>
+          // 名言本文は非interactiveのまま維持し(2026-09-15確定の誤操作防止
+          // 方針を踏襲)、斜体で引用風にして無機質な目標ミニ表示・強めの目標
+          // 見出しのどちらとも視覚的に競合しないトーンにする。発言者のみ
+          // タップ可能にし解説モーダルを開く(2026-09-16追加。発言者部分に
+          // 限りUI/UXレビューで非interactive方針の部分撤回を確認済み)。
+          <div className="space-y-0.5">
+            <MarqueeText
+              text={dailyMessage.text}
+              className="cursor-default text-xs italic text-neutral-500 dark:text-neutral-400"
+            />
+            <div className="text-right">
+              <button
+                type="button"
+                onClick={() => setMessageModalOpen(true)}
+                // タップ領域を広げるため、見た目のpaddingの分だけ負のマージン
+                // で相殺し(SoftReminderBannerの×ボタンと同じ手法)、周囲との
+                // 見た目の間隔・「今日を記録する」ボタンとの距離は変えずに
+                // タップ可能面積だけを拡張する(UI/UXレビュー反映)。
+                className="-m-2 p-2 text-xs text-neutral-500 dark:text-neutral-400"
+              >
+                {dailyMessage.author} ›
+              </button>
+            </div>
+          </div>
         )}
       </div>
 
@@ -99,6 +120,12 @@ export function MonthlyPage({
       >
         今日を記録する
       </button>
+
+      <DailyMessageModal
+        message={dailyMessage}
+        open={messageModalOpen}
+        onClose={() => setMessageModalOpen(false)}
+      />
 
       <GoalsList monthId={monthId} monthlyPage={monthlyPage} onOpenGoalDetail={onOpenGoalDetail} />
       <ImprovementMetrics monthId={monthId} monthlyPage={monthlyPage} metricsLimit={metricsLimit} />

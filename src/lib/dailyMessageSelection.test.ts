@@ -3,9 +3,9 @@ import { pickDailyMessage } from './dailyMessageSelection'
 import type { DailyMessage } from './dailyMessages'
 
 const POOL: DailyMessage[] = [
-  { id: 'a', text: 'A' },
-  { id: 'b', text: 'B' },
-  { id: 'c', text: 'C' },
+  { id: 'a', text: 'A', author: 'Author A', description: 'Description A' },
+  { id: 'b', text: 'B', author: 'Author B', description: 'Description B' },
+  { id: 'c', text: 'C', author: 'Author C', description: 'Description C' },
 ]
 
 describe('pickDailyMessage', () => {
