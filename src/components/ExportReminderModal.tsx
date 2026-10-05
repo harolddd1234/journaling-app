@@ -6,7 +6,8 @@ interface ExportReminderModalProps {
   open: boolean
 }
 
-// open is derived from appSettings.lastExportPromptWeekKey by the caller, so
+// open is derived from appSettings.lastExportPromptWeekKey by the caller
+// (and limited to the monthly view, see App.tsx), so
 // this component doesn't need an onClose callback: every way of dismissing
 // it (Escape, the close button, or finishing an export) writes
 // lastExportPromptWeekKey via markWeeklyExportPromptShown, and the live
@@ -19,7 +20,9 @@ export function ExportReminderModal({ open }: ExportReminderModalProps) {
 
   useEffect(() => {
     if (open) {
-      dialogRef.current?.showModal()
+      // 既に開いているdialogへのshowModal()は古いSafariで例外になり得る
+      // (StrictModeのeffect二重実行等)ため、未表示のときだけ開く。
+      if (dialogRef.current && !dialogRef.current.open) dialogRef.current.showModal()
     } else {
       dialogRef.current?.close()
     }
@@ -48,10 +51,16 @@ export function ExportReminderModal({ open }: ExportReminderModalProps) {
       className="rounded-lg p-4 backdrop:bg-black/50 dark:bg-neutral-900 dark:text-neutral-100"
     >
       <div className="w-72 space-y-3">
-        <h2 className="text-sm font-medium">今週分をエクスポートしませんか？</h2>
-        <p className="text-xs text-neutral-500">記録データをJSONファイルとしてダウンロードします。</p>
-        <div className="flex justify-end gap-2">
-          <button type="button" onClick={() => dialogRef.current?.close()} className="text-sm underline">
+        {/* 月曜(月次ページ)に表示されると「今週分」が実態とずれるため、期間
+            を含まない文言にする。実際の出力は全期間(2026-10-05)。 */}
+        <h2 className="text-sm font-medium">記録データをエクスポートしませんか？</h2>
+        <p className="text-xs text-neutral-500">
+          これまでの全記録をJSONファイルでダウンロードします。書き忘れた日があれば、先に記録してからがおすすめです。
+        </p>
+        <div className="flex items-center justify-end gap-2">
+          {/* SoftReminderBannerの×ボタンと同じ-m-2 p-2手法で、見た目を変え
+              ずにタップ領域だけ広げる。 */}
+          <button type="button" onClick={() => dialogRef.current?.close()} className="-m-2 p-2 text-sm underline">
             閉じる
           </button>
           <button

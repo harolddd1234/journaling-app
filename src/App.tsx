@@ -56,7 +56,14 @@ function App() {
 
   return (
     <div className="mx-auto min-h-svh max-w-md">
-      <ExportReminderModal open={appSettings !== undefined && shouldPromptWeeklyExport(appSettings)} />
+      {/* 月次ページ表示中に限定する(2026-10-05)。起動直後は今日未記録だと
+          日次ページへ直行するため、月曜に書き忘れを入力してから月次ページへ
+          戻ったタイミングで出し、書き足し分を含めてエクスポートさせる。
+          showModal()中は背後がinertでviewは変わらないが、仮に表示中にviewが
+          外れた場合もclose()→onCloseで表示済み扱いになる点に注意。 */}
+      <ExportReminderModal
+        open={view === 'monthly' && appSettings !== undefined && shouldPromptWeeklyExport(appSettings)}
+      />
 
       <SoftReminderBanner
         onOpenDaily={() => {

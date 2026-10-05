@@ -46,10 +46,10 @@ export async function updateAppSettings(
 }
 
 // True when the weekly export reminder hasn't been shown yet this ISO week
-// (src/lib/week.ts, Monday-start). Not tied to Monday specifically: any
-// first launch within a week where lastExportPromptWeekKey doesn't match
-// counts, mirroring the soft reminder banner's launch-based (not
-// strict-calendar-date) checks.
+// (src/lib/week.ts, Monday-start). Not tied to Monday specifically: the
+// first monthly-page view within a week where lastExportPromptWeekKey
+// doesn't match counts (App.tsx gates it on view === 'monthly'), mirroring
+// the soft reminder banner's launch-based (not strict-calendar-date) checks.
 export function shouldPromptWeeklyExport(
   settings: Pick<AppSettingsRecord, 'lastExportPromptWeekKey'>,
   nowWeekKey: string = currentWeekKey(),
