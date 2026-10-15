@@ -5,29 +5,41 @@ import { getAppSettings } from '@/db/appSettings'
 import { addDays, todayStr } from '@/lib/date'
 import { normalizeCustomFlagLabels } from '@/lib/customFlags'
 import { formatHours, formatHoursDelta, parseTimeToMinutes, sleepDurationMinutes } from '@/lib/sleep'
+import { caffeineTimeBandLabel, HEALTH_BUTTON_FIELDS, type HealthScaleKey } from '@/lib/healthLog'
 import type { DailyPageRecord } from '@/db/types'
 
 const DAYS = 7
 const WEEKDAY_LABELS = ['日', '月', '火', '水', '木', '金', '土']
 
-type ScoreKey = 'moodScore' | 'sleepQuality' | 'morningCondition' | 'motivation' | 'focusScore' | 'alcoholAmount'
 type SleepMode = 'duration' | 'range'
 type ScoreMode = 'bar' | 'line'
 
-// label は表示用のみ。順序・呼称は日次入力側（HealthLogSection）に統一する。
-// key は DB のフィールド名で、moodScore の表示ラベルは入力側に合わせて
-// 「1日の満足度」（旧「気分」）。min/max は各行のスケールを明示するもので、
-// 呼び出し漏れによる暗黙のデフォルト値依存（NaN化のリスク）を避けるため
-// scoreHeightPct/scorePoints へ都度渡す（シニアエンジニアレビュー反映）。
-const SCORE_ROWS: { label: string; key: ScoreKey; min: number; max: number }[] = [
-  { label: '睡眠の質', key: 'sleepQuality', min: 1, max: 5 },
-  { label: '起床時の体調', key: 'morningCondition', min: 1, max: 5 },
-  { label: 'やる気・意欲', key: 'motivation', min: 1, max: 5 },
-  { label: '1日の満足度', key: 'moodScore', min: 1, max: 5 },
-  { label: '集中力', key: 'focusScore', min: 1, max: 5 },
-  // 「3+」は3として扱う(HealthLogSection参照)。
-  { label: '飲酒量', key: 'alcoholAmount', min: 0, max: 3 },
-]
+// 行の順序・呼称は日次入力側と共通の HEALTH_BUTTON_FIELDS から作る。min/max は
+// 各行のスケールを明示するもので、呼び出し漏れによる暗黙のデフォルト値依存
+// （NaN化のリスク）を避けるため scoreHeightPct/scorePoints へ都度渡す
+// （シニアエンジニアレビュー反映）。選択肢から導出し二重定義しない。
+// 「3+」「4+」はそれぞれ3・4として扱う。
+type SummaryRow =
+  | { kind: 'scale'; label: string; key: HealthScaleKey; min: number; max: number }
+  | { kind: 'timeBand'; label: string }
+
+const SUMMARY_ROWS: SummaryRow[] = HEALTH_BUTTON_FIELDS.map((field) =>
+  field.kind === 'scale'
+    ? {
+        kind: 'scale',
+        label: field.label,
+        key: field.key,
+        min: Math.min(...field.options),
+        max: Math.max(...field.options),
+      }
+    : { kind: 'timeBand', label: field.summaryLabel },
+)
+
+// 最後の1杯の行: 0杯の日は空欄（「‐」=未記録と区別する）。
+function timeBandCell(page: DailyPageRecord | undefined): string {
+  if (page?.caffeineAmount === 0) return ''
+  return page?.caffeineLastTimeBand ? caffeineTimeBandLabel(page.caffeineLastTimeBand) : '‐'
+}
 
 // 睡眠時間モード: 0-10時間を100%としてバー幅を表現
 const DURATION_MAX_MINUTES = 10 * 60
@@ -312,67 +324,80 @@ export function HealthLogSummary() {
             </span>
           ))}
 
-          {SCORE_ROWS.map((row) => (
-            <Fragment key={row.key}>
-              <span className="text-left text-[10px] leading-tight whitespace-nowrap text-neutral-500">
-                {row.label}
-              </span>
-              {scoreMode === 'bar' ? (
-                dates.map((date) => {
-                  const value = pagesByDate.get(date)?.[row.key]
-                  return (
-                    <span key={date} className="flex h-10 min-w-0 items-end justify-center">
-                      {value === undefined ? (
-                        <span className="text-neutral-300 dark:text-neutral-700">・</span>
-                      ) : (
-                        <span
-                          className="w-full max-w-8 rounded-sm bg-neutral-500 dark:bg-neutral-400"
-                          style={{ height: `${scoreHeightPct(value, row.min, row.max)}%` }}
+          {SUMMARY_ROWS.map((row) =>
+            row.kind === 'timeBand' ? (
+              <Fragment key="timeBand">
+                <span className="pl-1 text-left text-[10px] leading-tight whitespace-nowrap text-neutral-400">
+                  {row.label}
+                </span>
+                {dates.map((date) => (
+                  <span key={date} className="text-xs leading-none">
+                    {timeBandCell(pagesByDate.get(date))}
+                  </span>
+                ))}
+              </Fragment>
+            ) : (
+              <Fragment key={row.key}>
+                <span className="text-left text-[10px] leading-tight whitespace-nowrap text-neutral-500">
+                  {row.label}
+                </span>
+                {scoreMode === 'bar' ? (
+                  dates.map((date) => {
+                    const value = pagesByDate.get(date)?.[row.key]
+                    return (
+                      <span key={date} className="flex h-10 min-w-0 items-end justify-center">
+                        {value === undefined ? (
+                          <span className="text-neutral-300 dark:text-neutral-700">・</span>
+                        ) : (
+                          <span
+                            className="w-full max-w-8 rounded-sm bg-neutral-500 dark:bg-neutral-400"
+                            style={{ height: `${scoreHeightPct(value, row.min, row.max)}%` }}
+                          />
+                        )}
+                      </span>
+                    )
+                  })
+                ) : (
+                  <div className="col-span-7 h-10">
+                    <svg viewBox={LINE_CHART_VIEW_BOX} preserveAspectRatio="none" className="h-full w-full overflow-visible">
+                      {segmentsFromPoints(
+                        scorePoints(
+                          dates.map((d) => pagesByDate.get(d)?.[row.key]),
+                          row.min,
+                          row.max,
+                        ),
+                      ).map((seg, si) => (
+                        <polyline
+                          key={si}
+                          points={seg.map((p) => `${p.x},${p.y}`).join(' ')}
+                          fill="none"
+                          vectorEffect="non-scaling-stroke"
+                          strokeWidth={2}
+                          className="stroke-neutral-500 dark:stroke-neutral-400"
                         />
-                      )}
-                    </span>
-                  )
-                })
-              ) : (
-                <div className="col-span-7 h-10">
-                  <svg viewBox={LINE_CHART_VIEW_BOX} preserveAspectRatio="none" className="h-full w-full overflow-visible">
-                    {segmentsFromPoints(
-                      scorePoints(
+                      ))}
+                      {scorePoints(
                         dates.map((d) => pagesByDate.get(d)?.[row.key]),
                         row.min,
                         row.max,
-                      ),
-                    ).map((seg, si) => (
-                      <polyline
-                        key={si}
-                        points={seg.map((p) => `${p.x},${p.y}`).join(' ')}
-                        fill="none"
-                        vectorEffect="non-scaling-stroke"
-                        strokeWidth={2}
-                        className="stroke-neutral-500 dark:stroke-neutral-400"
-                      />
-                    ))}
-                    {scorePoints(
-                      dates.map((d) => pagesByDate.get(d)?.[row.key]),
-                      row.min,
-                      row.max,
-                    ).map((p, i) =>
-                      p ? (
-                        <circle
-                          key={i}
-                          cx={p.x}
-                          cy={p.y}
-                          r={2.5}
-                          vectorEffect="non-scaling-stroke"
-                          className="fill-neutral-500 dark:fill-neutral-400"
-                        />
-                      ) : null,
-                    )}
-                  </svg>
-                </div>
-              )}
-            </Fragment>
-          ))}
+                      ).map((p, i) =>
+                        p ? (
+                          <circle
+                            key={i}
+                            cx={p.x}
+                            cy={p.y}
+                            r={2.5}
+                            vectorEffect="non-scaling-stroke"
+                            className="fill-neutral-500 dark:fill-neutral-400"
+                          />
+                        ) : null,
+                      )}
+                    </svg>
+                  </div>
+                )}
+              </Fragment>
+            ),
+          )}
 
           {visibleFlagRows.map(({ flag, index }) => (
             <Fragment key={index}>

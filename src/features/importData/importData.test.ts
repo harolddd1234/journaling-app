@@ -10,6 +10,7 @@ import {
   selectedRows,
 } from './importData'
 import type { ExportData } from '@/db/export'
+import { FULL_DAILY_PAGE } from '@/test/fullDailyPage'
 
 const CURRENT = 6
 
@@ -146,6 +147,39 @@ describe('parseImportText — record validation & normalization', () => {
       envelope({ dailyPages: [{ date: '2026-08-01', highlight: '', gratitudeNotes: [], storyEntries: [], alcoholAmount: 4 }] }),
     )
     expect(outOfRange.data.dailyPages[0].alcoholAmount).toBeUndefined()
+  })
+
+  it('round-trips every daily page field through export JSON', () => {
+    const res = parse(envelope({ dailyPages: [FULL_DAILY_PAGE] }))
+    expect(res.data.dailyPages[0]).toEqual(FULL_DAILY_PAGE)
+  })
+
+  it('keeps caffeineAmount within 0-4 and drops invalid values', () => {
+    const amountOf = (caffeineAmount: unknown) =>
+      parse(envelope({ dailyPages: [{ date: '2026-08-01', highlight: '', storyEntries: [], caffeineAmount }] })).data
+        .dailyPages[0].caffeineAmount
+    expect(amountOf(0)).toBe(0)
+    expect(amountOf(4)).toBe(4)
+    expect(amountOf(5)).toBeUndefined()
+    expect(amountOf(-1)).toBeUndefined()
+    expect(amountOf('2')).toBeUndefined()
+  })
+
+  it('drops an unknown caffeine time band', () => {
+    const res = parse(
+      envelope({ dailyPages: [{ date: '2026-08-01', highlight: '', storyEntries: [], caffeineLastTimeBand: 'dawn' }] }),
+    )
+    expect(res.data.dailyPages[0].caffeineLastTimeBand).toBeUndefined()
+  })
+
+  it('drops the caffeine time band on a 0-cup day', () => {
+    const res = parse(
+      envelope({
+        dailyPages: [{ date: '2026-08-01', highlight: '', storyEntries: [], caffeineAmount: 0, caffeineLastTimeBand: 'night' }],
+      }),
+    )
+    expect(res.data.dailyPages[0].caffeineAmount).toBe(0)
+    expect(res.data.dailyPages[0].caffeineLastTimeBand).toBeUndefined()
   })
 
   it('clamps activityStartMinutes into 0-99', () => {

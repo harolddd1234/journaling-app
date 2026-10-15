@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'vitest'
+import { FULL_DAILY_PAGE } from '@/test/fullDailyPage'
+import {
+  applyCaffeineRules,
+  CAFFEINE_TIME_BANDS,
+  HEALTH_BUTTON_FIELDS,
+  HEALTH_LOG_KEYS,
+  initialHealthLog,
+  isHealthLogEmpty,
+} from './healthLog'
+
+describe('HEALTH_BUTTON_FIELDS', () => {
+  it('has unique keys', () => {
+    const keys = HEALTH_BUTTON_FIELDS.map((f) => f.key)
+    expect(new Set(keys).size).toBe(keys.length)
+  })
+
+  it('has labels index-aligned with options and contiguous integer options', () => {
+    for (const field of HEALTH_BUTTON_FIELDS) {
+      if (field.kind !== 'scale') continue
+      if (field.labels) expect(field.labels).toHaveLength(field.options.length)
+      field.options.forEach((v, i) => {
+        expect(Number.isInteger(v)).toBe(true)
+        if (i > 0) expect(v).toBe(field.options[i - 1] + 1)
+      })
+    }
+  })
+
+  it('lists only keys known to HEALTH_LOG_KEYS', () => {
+    for (const field of HEALTH_BUTTON_FIELDS) expect(HEALTH_LOG_KEYS).toContain(field.key)
+  })
+
+  it('places the caffeine time band right after the caffeine amount', () => {
+    const keys = HEALTH_BUTTON_FIELDS.map((f) => f.key)
+    expect(keys.indexOf('caffeineLastTimeBand')).toBe(keys.indexOf('caffeineAmount') + 1)
+  })
+})
+
+describe('CAFFEINE_TIME_BANDS', () => {
+  it('keeps the stored values stable (exported JSON depends on them)', () => {
+    expect(CAFFEINE_TIME_BANDS.map((b) => b.value)).toEqual(['morning', 'noon', 'evening', 'night'])
+  })
+})
+
+describe('applyCaffeineRules', () => {
+  it('clears the time band when 0 cups is chosen', () => {
+    expect(applyCaffeineRules({ caffeineAmount: 0, caffeineLastTimeBand: 'night' }).caffeineLastTimeBand).toBeUndefined()
+  })
+
+  it('keeps the time band for 1+ cups and when the count is not entered', () => {
+    expect(applyCaffeineRules({ caffeineAmount: 1, caffeineLastTimeBand: 'noon' }).caffeineLastTimeBand).toBe('noon')
+    expect(applyCaffeineRules({ caffeineAmount: undefined, caffeineLastTimeBand: 'noon' }).caffeineLastTimeBand).toBe(
+      'noon',
+    )
+  })
+})
+
+describe('isHealthLogEmpty', () => {
+  it('is true when nothing is entered', () => {
+    expect(isHealthLogEmpty({})).toBe(true)
+    expect(isHealthLogEmpty({ customFlags: [undefined, undefined] })).toBe(true)
+  })
+
+  it('treats 0 as an entry, not as empty', () => {
+    expect(isHealthLogEmpty({ alcoholAmount: 0 })).toBe(false)
+    expect(isHealthLogEmpty({ caffeineAmount: 0 })).toBe(false)
+  })
+
+  it('is false when any single field is entered', () => {
+    for (const key of HEALTH_LOG_KEYS) {
+      expect(isHealthLogEmpty({ [key]: FULL_DAILY_PAGE[key] }), key).toBe(false)
+    }
+  })
+})
+
+describe('initialHealthLog', () => {
+  const prev = { ...FULL_DAILY_PAGE, date: '2026-10-13' }
+
+  it('prefills only bed/wake time from the previous day', () => {
+    const log = initialHealthLog(undefined, prev)
+    expect(log.bedTime).toBe(prev.bedTime)
+    expect(log.wakeTime).toBe(prev.wakeTime)
+    expect(log.caffeineAmount).toBeUndefined()
+    expect(log.caffeineLastTimeBand).toBeUndefined()
+    expect(log.alcoholAmount).toBeUndefined()
+    expect(log.activityStartMinutes).toBeUndefined()
+    expect(log.customFlags.every((f) => f === undefined)).toBe(true)
+  })
+
+  it("loads every field of today's page", () => {
+    const log = initialHealthLog(FULL_DAILY_PAGE, prev)
+    for (const key of HEALTH_LOG_KEYS) expect(log[key], key).toEqual(FULL_DAILY_PAGE[key])
+  })
+})

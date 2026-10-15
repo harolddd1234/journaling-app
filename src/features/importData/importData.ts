@@ -1,5 +1,6 @@
 import { HABIT_LIMIT_MAX, IMPROVEMENT_METRICS_LIMIT_MAX } from '@/lib/constants'
 import { normalizeCustomFlagLabels, normalizeCustomFlags } from '@/lib/customFlags'
+import { applyCaffeineRules, HEALTH_SCALE_FIELDS, isCaffeineTimeBand, type HealthScaleKey } from '@/lib/healthLog'
 import { EXPORT_TABLE_NAMES } from '@/db/export'
 import type { ExportData, ExportTableName } from '@/db/export'
 import type {
@@ -84,22 +85,21 @@ function optBool(v: unknown, fallback = false): boolean {
   return typeof v === 'boolean' ? v : fallback
 }
 
-// Score fields are 1-5. Out-of-range or non-numeric values drop the field
-// rather than aborting the whole import (the record is still usable).
-function optScore(v: unknown): number | undefined {
+// Button-style health-log fields (scores, alcohol/caffeine amounts). Valid
+// values come from the shared field definitions; out-of-range or non-numeric
+// values drop the field rather than aborting the whole import (the record is
+// still usable).
+function optOption(v: unknown, options: readonly number[]): number | undefined {
   if (v == null) return undefined
   if (typeof v !== 'number' || !Number.isFinite(v)) return undefined
   const r = Math.round(v)
-  return r < 1 || r > 5 ? undefined : r
+  return options.includes(r) ? r : undefined
 }
 
-// alcoholAmount is 0-3 ("3+" is stored as 3). Same drop-the-field-not-the-
-// record policy as optScore above.
-function optAmount(v: unknown): number | undefined {
-  if (v == null) return undefined
-  if (typeof v !== 'number' || !Number.isFinite(v)) return undefined
-  const r = Math.round(v)
-  return r < 0 || r > 3 ? undefined : r
+function optScaleFields(o: Record<string, unknown>): Partial<Record<HealthScaleKey, number>> {
+  const out: Partial<Record<HealthScaleKey, number>> = {}
+  for (const field of HEALTH_SCALE_FIELDS) out[field.key] = optOption(o[field.key], field.options)
+  return out
 }
 
 function optMinutes(v: unknown): number | undefined {
@@ -236,22 +236,18 @@ function validateDailyPage(raw: unknown, i: number): DailyPageRecord {
   const date = reqNonEmptyString(o.date, `dailyPages[${i}].date`)
   if (!DATE_RE.test(date)) fail(`dailyPages[${i}].date の形式が不正です (${date})`)
   const customFlags = coerceFlagArray(o.customFlags)
-  return {
+  return applyCaffeineRules({
     date,
     highlight: optString(o.highlight, `dailyPages[${i}].highlight`),
     storyEntries: optStringArray(o.storyEntries),
-    moodScore: optScore(o.moodScore),
-    sleepQuality: optScore(o.sleepQuality),
-    morningCondition: optScore(o.morningCondition),
-    motivation: optScore(o.motivation),
-    focusScore: optScore(o.focusScore),
-    alcoholAmount: optAmount(o.alcoholAmount),
+    ...optScaleFields(o),
+    caffeineLastTimeBand: isCaffeineTimeBand(o.caffeineLastTimeBand) ? o.caffeineLastTimeBand : undefined,
     customFlags: customFlags.some((f) => f !== undefined) ? customFlags : undefined,
     bedTime: optTime(o.bedTime),
     wakeTime: optTime(o.wakeTime),
     activityStartMinutes: optMinutes(o.activityStartMinutes),
     updatedAt: optString(o.updatedAt, `dailyPages[${i}].updatedAt`, new Date().toISOString()),
-  }
+  })
 }
 
 // habitResults.id is a synthetic `${date}_${habitId}` key the app always

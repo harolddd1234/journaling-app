@@ -1,6 +1,8 @@
 import { memo } from 'react'
 import type { CustomFlagLabel, HealthLog } from '@/db/types'
 import { ScoreInput } from '@/components/ScoreInput'
+import { applyCaffeineRules, HEALTH_BUTTON_FIELDS } from '@/lib/healthLog'
+import { TimeBandInput } from './TimeBandInput'
 import { YesNoInput } from './YesNoInput'
 
 interface HealthLogSectionProps {
@@ -25,7 +27,7 @@ export const HealthLogSection = memo(function HealthLogSection({
   customFlagLabels,
 }: HealthLogSectionProps) {
   function patch(partial: Partial<HealthLog>) {
-    onChange({ ...value, ...partial })
+    onChange(applyCaffeineRules({ ...value, ...partial }))
   }
 
   function patchFlag(index: number, flagValue: boolean | undefined) {
@@ -91,44 +93,30 @@ export const HealthLogSection = memo(function HealthLogSection({
         </div>
       </div>
 
-      <ScoreInput
-        label="睡眠の質"
-        value={value.sleepQuality}
-        prevValue={prevValue?.sleepQuality}
-        onChange={(v) => patch({ sleepQuality: v })}
-      />
-      <ScoreInput
-        label="起床時の体調"
-        value={value.morningCondition}
-        prevValue={prevValue?.morningCondition}
-        onChange={(v) => patch({ morningCondition: v })}
-      />
-      <ScoreInput
-        label="やる気・意欲"
-        value={value.motivation}
-        prevValue={prevValue?.motivation}
-        onChange={(v) => patch({ motivation: v })}
-      />
-      <ScoreInput
-        label="1日の満足度"
-        value={value.moodScore}
-        prevValue={prevValue?.moodScore}
-        onChange={(v) => patch({ moodScore: v })}
-      />
-      <ScoreInput
-        label="集中力"
-        value={value.focusScore}
-        prevValue={prevValue?.focusScore}
-        onChange={(v) => patch({ focusScore: v })}
-      />
-      <ScoreInput
-        label="飲酒量"
-        value={value.alcoholAmount}
-        prevValue={prevValue?.alcoholAmount}
-        onChange={(v) => patch({ alcoholAmount: v })}
-        options={[0, 1, 2, 3]}
-        labels={['0', '1', '2', '3+']}
-      />
+      {HEALTH_BUTTON_FIELDS.map((field) =>
+        field.kind === 'scale' ? (
+          <ScoreInput
+            key={field.key}
+            label={field.label}
+            hint={field.hint}
+            value={value[field.key]}
+            prevValue={prevValue?.[field.key]}
+            onChange={(v) => patch({ [field.key]: v })}
+            options={field.options}
+            labels={field.labels}
+          />
+        ) : // 0杯の日は時間帯を聞かない(選択済みの値は applyCaffeineRules が解除する)。
+        value.caffeineAmount === 0 ? null : (
+          <TimeBandInput
+            key={field.key}
+            label={field.label}
+            hint={field.hint}
+            value={value[field.key]}
+            prevValue={prevValue?.[field.key]}
+            onChange={(v) => patch({ [field.key]: v })}
+          />
+        ),
+      )}
       {customFlagLabels.map((flag, i) =>
         flag.visible && flag.label.trim() !== '' ? (
           <YesNoInput

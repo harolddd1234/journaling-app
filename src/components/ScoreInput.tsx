@@ -1,3 +1,5 @@
+import { useId } from 'react'
+
 interface ScoreInputProps {
   label: string
   value: number | undefined
@@ -7,20 +9,38 @@ interface ScoreInputProps {
   onChange: (value: number | undefined) => void
   // Defaults to the 1-5 scale used by the original mood/condition scores.
   // Callers with a different range (e.g. meal count) can override it.
-  options?: number[]
+  options?: readonly number[]
   // Optional per-option button text (e.g. "3+" for a top-out value). Must
   // line up with `options` by index; falls back to the option's own number
   // when missing or when `labels` is omitted entirely.
-  labels?: string[]
+  labels?: readonly string[]
+  // Short reference note shown faintly on the label's row (e.g. what "1 cup"
+  // means). Kept on the same row so it doesn't add a line every day.
+  hint?: string
 }
 
 const DEFAULT_SCORES = Array.from({ length: 5 }, (_, i) => i + 1)
 
-export function ScoreInput({ label, value, prevValue, onChange, options = DEFAULT_SCORES, labels }: ScoreInputProps) {
+export function ScoreInput({ label, value, prevValue, onChange, options = DEFAULT_SCORES, labels, hint }: ScoreInputProps) {
+  const id = useId()
   return (
     <div className="space-y-1">
-      <h3 className="text-sm font-medium text-neutral-500">{label}</h3>
-      <div className="flex flex-wrap gap-1">
+      <div className="flex items-baseline justify-between gap-2">
+        <h3 id={`${id}-label`} className="text-sm font-medium text-neutral-500">
+          {label}
+        </h3>
+        {hint && (
+          <span id={`${id}-hint`} className="text-[10px] text-neutral-400">
+            {hint}
+          </span>
+        )}
+      </div>
+      <div
+        role="group"
+        aria-labelledby={`${id}-label`}
+        aria-describedby={hint ? `${id}-hint` : undefined}
+        className="flex flex-wrap gap-1"
+      >
         {options.map((score, i) => (
           <button
             key={score}

@@ -4,7 +4,8 @@ import { getDailyPage, saveDailyPage } from '@/db/dailyPages'
 import { getAppSettings } from '@/db/appSettings'
 import { getMonthlyPage } from '@/db/monthlyPages'
 import { addDays, toMonthId } from '@/lib/date'
-import { normalizeCustomFlagLabels, normalizeCustomFlags } from '@/lib/customFlags'
+import { normalizeCustomFlagLabels } from '@/lib/customFlags'
+import { initialHealthLog } from '@/lib/healthLog'
 import type { DailyPageRecord, HealthLog } from '@/db/types'
 import { MarqueeText } from '@/components/MarqueeText'
 import { HighlightInput } from './HighlightInput'
@@ -12,18 +13,7 @@ import { StorySection } from './StorySection'
 import { HealthLogSection } from './HealthLogSection'
 import { HabitTrackerSection } from './HabitTrackerSection'
 
-const EMPTY_HEALTH_LOG: HealthLog = {
-  moodScore: undefined,
-  sleepQuality: undefined,
-  morningCondition: undefined,
-  motivation: undefined,
-  focusScore: undefined,
-  alcoholAmount: undefined,
-  customFlags: normalizeCustomFlags(undefined),
-  bedTime: undefined,
-  wakeTime: undefined,
-  activityStartMinutes: undefined,
-}
+const EMPTY_HEALTH_LOG: HealthLog = initialHealthLog(undefined, undefined)
 // 旧600ms。IMEの変換確定への干渉と保存負荷を下げるため延長した。伸ばした
 // ぶんの取りこぼしは、下の pagehide / visibilitychange=hidden での flush で補う。
 const AUTOSAVE_DELAY_MS = 1500
@@ -39,31 +29,6 @@ interface PendingSave {
   highlight: string
   storyEntries: string[]
   healthLog: HealthLog
-}
-
-// Time fields still inherit yesterday's value directly into today's editable
-// state (prefilled and savable as-is). Score-like fields deliberately do NOT:
-// they're only ever set by the user tapping a button (see ScoreInput's and
-// YesNoInput's prevValue hint), so an untouched value must stay undefined
-// here rather than silently becoming today's saved value. activityStartMinutes
-// is a freshly-measured duration each day (not a carried-over clock time), so
-// it belongs in this same "no fallback" bucket despite being a plain number
-// input. focusScore/alcoholAmount are new fixed fields in the same bucket
-// (fresh per-day scores, not carried-over state). highlight is excluded
-// entirely since it's the record-completion signal and must never be prefilled.
-function withPrevFallback(today: DailyPageRecord | undefined, prev: DailyPageRecord | undefined): HealthLog {
-  return {
-    moodScore: today?.moodScore,
-    sleepQuality: today?.sleepQuality,
-    morningCondition: today?.morningCondition,
-    motivation: today?.motivation,
-    focusScore: today?.focusScore,
-    alcoholAmount: today?.alcoholAmount,
-    customFlags: normalizeCustomFlags(today?.customFlags),
-    bedTime: today?.bedTime ?? prev?.bedTime,
-    wakeTime: today?.wakeTime ?? prev?.wakeTime,
-    activityStartMinutes: today?.activityStartMinutes,
-  }
 }
 
 export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps) {
@@ -113,18 +78,9 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
     if (pending === null) return
     pendingSaveRef.current = null
     void saveDailyPage(pending.date, {
+      ...pending.healthLog,
       highlight: pending.highlight,
       storyEntries: pending.storyEntries,
-      moodScore: pending.healthLog.moodScore,
-      sleepQuality: pending.healthLog.sleepQuality,
-      morningCondition: pending.healthLog.morningCondition,
-      motivation: pending.healthLog.motivation,
-      focusScore: pending.healthLog.focusScore,
-      alcoholAmount: pending.healthLog.alcoholAmount,
-      customFlags: pending.healthLog.customFlags,
-      bedTime: pending.healthLog.bedTime,
-      wakeTime: pending.healthLog.wakeTime,
-      activityStartMinutes: pending.healthLog.activityStartMinutes,
     }).then(() => setSaveStatus('saved'))
   }
 
@@ -142,7 +98,7 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
       if (cancelled) return
       setHighlight(existing?.highlight ?? '')
       setStoryEntries(existing?.storyEntries ?? [])
-      setHealthLog(withPrevFallback(existing, prev))
+      setHealthLog(initialHealthLog(existing, prev))
       setPrevHealthLog(prev)
       setLoaded(true)
     })

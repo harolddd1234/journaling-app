@@ -1,10 +1,75 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { db } from '@/db/schema'
 import { calendarDayDiff } from '@/lib/date'
-import { getDaysSinceLastHighlight, saveDailyPage } from './dailyPages'
+import { HEALTH_LOG_KEYS } from '@/lib/healthLog'
+import { FULL_DAILY_PAGE } from '@/test/fullDailyPage'
+import { getDailyPage, getDaysSinceLastHighlight, saveDailyPage } from './dailyPages'
 
 beforeEach(async () => {
   await Promise.all(db.tables.map((t) => t.clear()))
+})
+
+describe('saveDailyPage', () => {
+  it('round-trips every field', async () => {
+    const { date, updatedAt: _updatedAt, ...data } = FULL_DAILY_PAGE
+    await saveDailyPage(date, data)
+    const { updatedAt, ...saved } = (await getDailyPage(date))!
+    expect(saved).toEqual({ ...data, date })
+    expect(typeof updatedAt).toBe('string')
+  })
+
+  // The exported JSON keys are read by the external Claude.ai analysis flow;
+  // renaming one breaks it silently.
+  it('keeps the stored (= exported) key names stable', async () => {
+    const { date, ...data } = FULL_DAILY_PAGE
+    await saveDailyPage(date, data)
+    expect(Object.keys((await getDailyPage(date))!).sort()).toEqual(
+      [
+        'activityStartMinutes',
+        'alcoholAmount',
+        'bedTime',
+        'caffeineAmount',
+        'caffeineLastTimeBand',
+        'customFlags',
+        'date',
+        'focusScore',
+        'highlight',
+        'moodScore',
+        'morningCondition',
+        'motivation',
+        'sleepQuality',
+        'storyEntries',
+        'updatedAt',
+        'wakeTime',
+      ].sort(),
+    )
+  })
+
+  it('keeps a page that has only one health-log field', async () => {
+    for (const key of HEALTH_LOG_KEYS) {
+      await saveDailyPage('2026-10-01', { highlight: '', [key]: FULL_DAILY_PAGE[key] })
+      expect(await getDailyPage('2026-10-01'), key).toBeDefined()
+      await db.dailyPages.clear()
+    }
+  })
+
+  it('keeps 0 cups / 0 drinks as entries', async () => {
+    await saveDailyPage('2026-10-01', { highlight: '', caffeineAmount: 0, alcoholAmount: 0 })
+    const saved = await getDailyPage('2026-10-01')
+    expect(saved?.caffeineAmount).toBe(0)
+    expect(saved?.alcoholAmount).toBe(0)
+  })
+
+  it('deletes the page when everything is empty', async () => {
+    await saveDailyPage('2026-10-01', { highlight: 'x' })
+    await saveDailyPage('2026-10-01', { highlight: '  ', customFlags: [undefined, undefined, undefined, undefined, undefined] })
+    expect(await getDailyPage('2026-10-01')).toBeUndefined()
+  })
+
+  it('drops the time band when 0 cups is saved', async () => {
+    await saveDailyPage('2026-10-01', { highlight: '', caffeineAmount: 0, caffeineLastTimeBand: 'night' })
+    expect((await getDailyPage('2026-10-01'))?.caffeineLastTimeBand).toBeUndefined()
+  })
 })
 
 describe('calendarDayDiff', () => {

@@ -33,33 +33,40 @@ export interface MonthlyPageRecord {
   updatedAt: string
 }
 
-export interface HealthLog {
-  moodScore: number | undefined
-  sleepQuality: number | undefined
-  morningCondition: number | undefined
-  motivation: number | undefined
-  focusScore: number | undefined
-  alcoholAmount: number | undefined
-  customFlags: (boolean | undefined)[]
-  bedTime: string | undefined
-  wakeTime: string | undefined
-  activityStartMinutes: number | undefined
-}
+// Time band of the day's last caffeine intake. Stored as a string (not 0-3)
+// so the exported JSON reads on its own in the external Claude analysis.
+// Boundaries are fixed in the spec; changing them means adding new values,
+// never reinterpreting these.
+export type CaffeineTimeBand = 'morning' | 'noon' | 'evening' | 'night'
 
-export interface DailyPageRecord {
-  date: string
-  highlight: string
-  storyEntries: string[]
+// Every health-log field of a daily page, i.e. everything except
+// date/highlight/storyEntries/updatedAt. HEALTH_LOG_KEYS (lib/healthLog.ts)
+// must list exactly these keys; a compile-time check there enforces it.
+export interface HealthLogFields {
   moodScore?: number
   sleepQuality?: number
   morningCondition?: number
   motivation?: number
   focusScore?: number
   alcoholAmount?: number
+  caffeineAmount?: number
+  caffeineLastTimeBand?: CaffeineTimeBand
   customFlags?: (boolean | undefined)[]
   bedTime?: string
   wakeTime?: string
   activityStartMinutes?: number
+}
+
+// The daily page's in-memory editing state: every key present (undefined =
+// not entered) and customFlags always normalized to its fixed length.
+export type HealthLog = { [K in Exclude<keyof HealthLogFields, 'customFlags'>]: HealthLogFields[K] | undefined } & {
+  customFlags: (boolean | undefined)[]
+}
+
+export interface DailyPageRecord extends HealthLogFields {
+  date: string
+  highlight: string
+  storyEntries: string[]
   updatedAt: string
 }
 

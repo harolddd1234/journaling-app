@@ -1,0 +1,139 @@
+import type { CaffeineTimeBand, DailyPageRecord, HealthLog, HealthLogFields } from '@/db/types'
+import { normalizeCustomFlags } from './customFlags'
+
+// Every health-log field. Save, the "is this page empty" check and the daily
+// page's initial state all iterate this list instead of naming fields one by
+// one: saveDailyPage overwrites the whole record, so a field forgotten in a
+// hand-written mapping would be silently wiped on every save.
+export const HEALTH_LOG_KEYS = [
+  'moodScore',
+  'sleepQuality',
+  'morningCondition',
+  'motivation',
+  'focusScore',
+  'alcoholAmount',
+  'caffeineAmount',
+  'caffeineLastTimeBand',
+  'customFlags',
+  'bedTime',
+  'wakeTime',
+  'activityStartMinutes',
+] as const satisfies readonly (keyof HealthLogFields)[]
+
+export type HealthLogKey = (typeof HEALTH_LOG_KEYS)[number]
+
+// Fails to compile when HealthLogFields gains a field missing from HEALTH_LOG_KEYS.
+export const HEALTH_LOG_KEYS_EXHAUSTIVE: [Exclude<keyof HealthLogFields, HealthLogKey>] extends [never] ? true : never = true
+
+export type HealthScaleKey =
+  | 'sleepQuality'
+  | 'morningCondition'
+  | 'motivation'
+  | 'moodScore'
+  | 'focusScore'
+  | 'alcoholAmount'
+  | 'caffeineAmount'
+
+export interface HealthScaleField {
+  kind: 'scale'
+  key: HealthScaleKey
+  label: string
+  // The only valid stored values (contiguous integers). Import validation and
+  // the monthly summary's min/max are derived from this, never restated.
+  options: readonly number[]
+  // Button text per option, e.g. "3+" for a top-out value. Index-aligned with options.
+  labels?: readonly string[]
+  hint?: string
+}
+
+export interface HealthTimeBandField {
+  kind: 'timeBand'
+  key: 'caffeineLastTimeBand'
+  label: string
+  summaryLabel: string
+  hint: string
+}
+
+export type HealthButtonField = HealthScaleField | HealthTimeBandField
+
+const SCORE_1_TO_5 = [1, 2, 3, 4, 5]
+
+// Button-style health-log fields in display order, shared by the daily input
+// (HealthLogSection), the monthly summary and import validation. Labels and
+// order follow the daily input side.
+export const HEALTH_BUTTON_FIELDS: readonly HealthButtonField[] = [
+  { kind: 'scale', key: 'sleepQuality', label: '睡眠の質', options: SCORE_1_TO_5 },
+  { kind: 'scale', key: 'morningCondition', label: '起床時の体調', options: SCORE_1_TO_5 },
+  { kind: 'scale', key: 'motivation', label: 'やる気・意欲', options: SCORE_1_TO_5 },
+  { kind: 'scale', key: 'moodScore', label: '1日の満足度', options: SCORE_1_TO_5 },
+  { kind: 'scale', key: 'focusScore', label: '集中力', options: SCORE_1_TO_5 },
+  { kind: 'scale', key: 'alcoholAmount', label: '飲酒量', options: [0, 1, 2, 3], labels: ['0', '1', '2', '3+'] },
+  // 1杯 = カフェイン約100mg(コーヒー浸出液 約60mg/100ml 換算で約170ml)。
+  {
+    kind: 'scale',
+    key: 'caffeineAmount',
+    label: 'カフェイン',
+    options: [0, 1, 2, 3, 4],
+    labels: ['0', '1', '2', '3', '4+'],
+    hint: '1杯≒コーヒー170ml/100mg',
+  },
+  { kind: 'timeBand', key: 'caffeineLastTimeBand', label: '最後の1杯', summaryLabel: '↳最後の1杯', hint: '〜11/〜15/〜18/18〜時' },
+]
+
+export const HEALTH_SCALE_FIELDS: readonly HealthScaleField[] = HEALTH_BUTTON_FIELDS.filter(
+  (f): f is HealthScaleField => f.kind === 'scale',
+)
+
+// Boundaries include the start and exclude the end; 0-5時台 counts as 夜.
+export const CAFFEINE_TIME_BANDS: readonly { value: CaffeineTimeBand; label: string; ariaLabel: string }[] = [
+  { value: 'morning', label: '朝', ariaLabel: '朝（6〜11時）' },
+  { value: 'noon', label: '昼', ariaLabel: '昼（11〜15時）' },
+  { value: 'evening', label: '夕', ariaLabel: '夕（15〜18時）' },
+  { value: 'night', label: '夜', ariaLabel: '夜（18時〜翌6時）' },
+]
+
+export function isCaffeineTimeBand(v: unknown): v is CaffeineTimeBand {
+  return CAFFEINE_TIME_BANDS.some((b) => b.value === v)
+}
+
+export function caffeineTimeBandLabel(v: CaffeineTimeBand): string {
+  return CAFFEINE_TIME_BANDS.find((b) => b.value === v)?.label ?? ''
+}
+
+// "0 cups" and "a last cup at some time" contradict each other, so choosing 0
+// clears the time band. Applied on input (so the screen and the DB never
+// disagree), on save and on import. A band with no cup count is allowed
+// ("drank some, count unknown").
+export function applyCaffeineRules<T extends Pick<HealthLogFields, 'caffeineAmount' | 'caffeineLastTimeBand'>>(
+  log: T,
+): T {
+  return log.caffeineAmount === 0 && log.caffeineLastTimeBand !== undefined
+    ? { ...log, caffeineLastTimeBand: undefined }
+    : log
+}
+
+export function pickHealthLogFields(data: HealthLogFields): HealthLogFields {
+  return Object.fromEntries(HEALTH_LOG_KEYS.map((k) => [k, data[k]])) as HealthLogFields
+}
+
+// `=== undefined`, never truthiness: 0 cups / 0 drinks are real entries.
+export function isHealthLogEmpty(data: HealthLogFields): boolean {
+  return HEALTH_LOG_KEYS.every((k) =>
+    k === 'customFlags' ? (data.customFlags ?? []).every((f) => f === undefined) : data[k] === undefined,
+  )
+}
+
+// Initial editing state for a day. Clock times inherit yesterday's value
+// directly (prefilled and savable as-is). Every other field deliberately does
+// NOT: button fields are only ever set by the user tapping (yesterday's value
+// is shown as a dashed hint instead, see ScoreInput), and activityStartMinutes
+// is a freshly-measured duration each day.
+export function initialHealthLog(today: DailyPageRecord | undefined, prev: DailyPageRecord | undefined): HealthLog {
+  const fields = Object.fromEntries(HEALTH_LOG_KEYS.map((k) => [k, today?.[k]])) as Omit<HealthLog, 'customFlags'>
+  return {
+    ...fields,
+    customFlags: normalizeCustomFlags(today?.customFlags),
+    bedTime: today?.bedTime ?? prev?.bedTime,
+    wakeTime: today?.wakeTime ?? prev?.wakeTime,
+  }
+}

@@ -1,6 +1,7 @@
 import { db } from './schema'
 import { addDays, calendarDayDiff, todayStr } from '@/lib/date'
-import type { DailyPageRecord } from './types'
+import { applyCaffeineRules, isHealthLogEmpty, pickHealthLogFields } from '@/lib/healthLog'
+import type { DailyPageRecord, HealthLogFields } from './types'
 
 export async function getDailyPage(date: string): Promise<DailyPageRecord | undefined> {
   return db.dailyPages.get(date)
@@ -8,39 +9,17 @@ export async function getDailyPage(date: string): Promise<DailyPageRecord | unde
 
 export async function saveDailyPage(
   date: string,
-  data: {
-    highlight: string
-    storyEntries?: string[]
-    moodScore?: number
-    sleepQuality?: number
-    morningCondition?: number
-    motivation?: number
-    focusScore?: number
-    alcoholAmount?: number
-    customFlags?: (boolean | undefined)[]
-    bedTime?: string
-    wakeTime?: string
-    activityStartMinutes?: number
-  },
+  data: { highlight: string; storyEntries?: string[] } & HealthLogFields,
 ): Promise<void> {
   const highlight = data.highlight.trim()
   const storyEntries = (data.storyEntries ?? []).map((s) => s.trim()).filter((s) => s !== '')
-  const customFlags = data.customFlags ?? []
-  const isEmpty =
-    highlight === '' &&
-    storyEntries.length === 0 &&
-    data.moodScore === undefined &&
-    data.sleepQuality === undefined &&
-    data.morningCondition === undefined &&
-    data.motivation === undefined &&
-    data.focusScore === undefined &&
-    data.alcoholAmount === undefined &&
-    customFlags.every((f) => f === undefined) &&
-    data.bedTime === undefined &&
-    data.wakeTime === undefined &&
-    data.activityStartMinutes === undefined
+  // Health-log fields are copied via HEALTH_LOG_KEYS (not listed by hand) so a
+  // newly added field can't be forgotten here and wiped by the put below.
+  const healthLog = applyCaffeineRules(pickHealthLogFields(data))
+  const customFlags = healthLog.customFlags ?? []
+  healthLog.customFlags = customFlags.some((f) => f !== undefined) ? customFlags : undefined
 
-  if (isEmpty) {
+  if (highlight === '' && storyEntries.length === 0 && isHealthLogEmpty(healthLog)) {
     await db.dailyPages.delete(date)
     return
   }
@@ -49,16 +28,7 @@ export async function saveDailyPage(
     date,
     highlight,
     storyEntries,
-    moodScore: data.moodScore,
-    sleepQuality: data.sleepQuality,
-    morningCondition: data.morningCondition,
-    motivation: data.motivation,
-    focusScore: data.focusScore,
-    alcoholAmount: data.alcoholAmount,
-    customFlags: customFlags.some((f) => f !== undefined) ? customFlags : undefined,
-    bedTime: data.bedTime,
-    wakeTime: data.wakeTime,
-    activityStartMinutes: data.activityStartMinutes,
+    ...healthLog,
     updatedAt: new Date().toISOString(),
   }
   // Note: this is a whole-record overwrite, not a merge. A save queued from a
