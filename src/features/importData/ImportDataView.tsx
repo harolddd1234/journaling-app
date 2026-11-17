@@ -8,6 +8,7 @@ import {
   dependencyWarnings,
   fullSelection,
   ImportFileError,
+  isDateFilterable,
   parseImportText,
   type ImportDateRange,
   type ImportSelection,
@@ -28,9 +29,9 @@ const TABLE_LABELS: Record<ExportTableName, string> = {
   dailyPages: '日次記録',
   habitResults: '習慣の記録',
   appSettings: 'アプリ設定',
+  schedulePatterns: 'スケジュールのパターン',
+  scheduleDays: 'スケジュールの記録',
 }
-
-const DATE_FILTERABLE: ExportTableName[] = ['dailyPages', 'habitResults']
 
 function effectiveSelection(selection: ImportSelection, parsed: ParsedImport): ImportSelection {
   const out = { ...selection }
@@ -122,8 +123,9 @@ export function ImportDataView({ onBack }: ImportDataViewProps) {
   const allOn = selectableNames.length > 0 && selectableNames.every((n) => selection[n])
   const noneOn = selectableNames.every((n) => !selection[n])
   const showRangeBlock =
-    !!bounds && (selection.dailyPages || selection.habitResults) && parsed !== null &&
-    (parsed.counts.dailyPages > 0 || parsed.counts.habitResults > 0)
+    !!bounds &&
+    parsed !== null &&
+    EXPORT_TABLE_NAMES.some((n) => isDateFilterable(n) && selection[n] && parsed.counts[n] > 0)
   const warnings = parsed ? dependencyWarnings(parsed.data, effectiveSelection(selection, parsed)) : []
 
   function toggleAll(on: boolean) {
@@ -239,7 +241,7 @@ export function ImportDataView({ onBack }: ImportDataViewProps) {
                               onChange={() => setSelection((s) => ({ ...s, [n]: !s[n] }))}
                             />
                             {TABLE_LABELS[n]}
-                            {DATE_FILTERABLE.includes(n) && !empty && (
+                            {isDateFilterable(n) && !empty && (
                               <span className="text-[10px] text-neutral-400">期間指定の対象</span>
                             )}
                           </span>

@@ -22,6 +22,7 @@ interface DailyPageProps {
   date: string
   onChangeDate: (date: string) => void
   onOpenMonthly: () => void
+  onOpenSchedule: () => void
 }
 
 interface PendingSave {
@@ -31,7 +32,7 @@ interface PendingSave {
   healthLog: HealthLog
 }
 
-export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps) {
+export function DailyPage({ date, onChangeDate, onOpenMonthly, onOpenSchedule }: DailyPageProps) {
   const [loaded, setLoaded] = useState(false)
   const [highlight, setHighlight] = useState('')
   const [storyEntries, setStoryEntries] = useState<string[]>([])
@@ -177,9 +178,14 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
         </button>
       </header>
 
-      <button type="button" onClick={onOpenMonthly} className="text-sm underline">
-        月次ページへ
-      </button>
+      <div className="flex items-center gap-4">
+        <button type="button" onClick={onOpenMonthly} className="text-sm underline">
+          月次ページへ
+        </button>
+        <button type="button" onClick={onOpenSchedule} className="text-sm underline">
+          スケジュールへ
+        </button>
+      </div>
 
       {topGoals && topGoals.length > 0 && (
         <MarqueeText

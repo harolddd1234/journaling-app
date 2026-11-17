@@ -311,6 +311,8 @@ describe('selection & range helpers', () => {
     ],
     habitResults: [{ id: '2026-08-05_h1', date: '2026-08-05', habitId: 'h1', status: 'ATTACK' }],
     appSettings: [],
+    schedulePatterns: [],
+    scheduleDays: [],
   }
 
   it('availableDateBounds spans dailyPages + habitResults', () => {

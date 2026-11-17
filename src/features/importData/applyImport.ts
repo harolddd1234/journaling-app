@@ -1,5 +1,8 @@
 import { db } from '@/db/schema'
-import { buildExportEnvelope, serializeExportEnvelope, triggerJsonDownload } from '@/db/export'
+import { buildExportEnvelope, exportTables, serializeExportEnvelope, triggerJsonDownload } from '@/db/export'
+import { freezePastDaysInTx } from '@/db/schedule'
+import type { ScheduleDayRecord, SchedulePatternRecord } from '@/db/types'
+import { scheduleToday } from '@/lib/schedule'
 import type { ExportData, ExportTableName } from '@/db/export'
 import {
   selectedRows,
@@ -27,12 +30,14 @@ function diffFor(fileKeys: (string | number)[], existing: (string | number)[]): 
 
 // rows must already be narrowed to the selected tables and range-filtered.
 async function computeDiff(rows: ExportData): Promise<ImportDiff> {
-  const [hk, mk, dk, rk, ak] = await Promise.all([
+  const [hk, mk, dk, rk, ak, pk, sk] = await Promise.all([
     db.habits.toCollection().primaryKeys(),
     db.monthlyPages.toCollection().primaryKeys(),
     db.dailyPages.toCollection().primaryKeys(),
     db.habitResults.toCollection().primaryKeys(),
     db.appSettings.toCollection().primaryKeys(),
+    db.schedulePatterns.toCollection().primaryKeys(),
+    db.scheduleDays.toCollection().primaryKeys(),
   ])
   return {
     habits: diffFor(rows.habits.map((r) => r.habitId), hk),
@@ -40,15 +45,49 @@ async function computeDiff(rows: ExportData): Promise<ImportDiff> {
     dailyPages: diffFor(rows.dailyPages.map((r) => r.date), dk),
     habitResults: diffFor(rows.habitResults.map((r) => r.id), rk),
     appSettings: diffFor(rows.appSettings.map((r) => r.id), ak),
+    schedulePatterns: diffFor(rows.schedulePatterns.map((r) => r.id), pk),
+    scheduleDays: diffFor(rows.scheduleDays.map((r) => r.date), sk),
   }
 }
 
-async function putAll(rows: ExportData): Promise<void> {
+async function putAll(rows: ExportData, today: string): Promise<void> {
   if (rows.habits.length) await db.habits.bulkPut(rows.habits)
   if (rows.monthlyPages.length) await db.monthlyPages.bulkPut(rows.monthlyPages)
   if (rows.dailyPages.length) await db.dailyPages.bulkPut(rows.dailyPages)
   if (rows.habitResults.length) await db.habitResults.bulkPut(rows.habitResults)
   if (rows.appSettings.length) await db.appSettings.bulkPut(rows.appSettings)
+  if (rows.schedulePatterns.length) await putSchedulePatterns(rows.schedulePatterns, today)
+  if (rows.scheduleDays.length) await putScheduleDays(rows.scheduleDays)
+}
+
+// Importing patterns changes what un-frozen past days would resolve to, so
+// first freeze this device's past days with its current patterns (same rule
+// as an in-app pattern edit). Then imported patterns win any weekday clash:
+// the weekday is removed from the local-only pattern holding it.
+async function putSchedulePatterns(imported: SchedulePatternRecord[], today: string): Promise<void> {
+  await freezePastDaysInTx(today, new Date().toISOString())
+  const importedIds = new Set(imported.map((p) => p.id))
+  const claimed = new Set(imported.flatMap((p) => p.weekdays))
+  const local = await db.schedulePatterns.toArray()
+  const trimmed = local
+    .filter((p) => !importedIds.has(p.id) && p.weekdays.some((w) => claimed.has(w)))
+    .map((p) => ({ ...p, weekdays: p.weekdays.filter((w) => !claimed.has(w)) }))
+  if (trimmed.length) await db.schedulePatterns.bulkPut(trimmed)
+  await db.schedulePatterns.bulkPut(imported)
+}
+
+// Row replace, except a frozen local ideal is never overwritten by a file row
+// whose ideal isn't frozen (that would let the past ideal drift again).
+async function putScheduleDays(imported: ScheduleDayRecord[]): Promise<void> {
+  const local = await db.scheduleDays.bulkGet(imported.map((d) => d.date))
+  const merged = imported.map((d, i) => {
+    const mine = local[i]
+    if (d.idealSnapshot === null && mine && mine.idealSnapshot !== null) {
+      return { ...d, patternId: mine.patternId, patternName: mine.patternName, idealSnapshot: mine.idealSnapshot }
+    }
+    return d
+  })
+  await db.scheduleDays.bulkPut(merged)
 }
 
 /** Row counts that will change, for the pre-apply preview. Read-only. */
@@ -96,6 +135,8 @@ export interface ApplyImportArgs {
   selection: ImportSelection
   range: ImportDateRange | null
   makeBackup: boolean
+  /** Schedule day treated as today (defaults to now; injectable for tests). */
+  today?: string
 }
 
 export interface ApplyImportResult {
@@ -110,16 +151,16 @@ export async function applyImport(args: ApplyImportArgs): Promise<ApplyImportRes
     await takePreImportBackup()
   }
 
-  // Single write transaction, fixed scope (all six data tables regardless of
+  // Single write transaction, fixed scope (every exported table regardless of
   // selection — dynamic scopes invite TransactionInactiveError and there is
   // no cost to locking them all in a local-only app). No non-Dexie await
   // inside, so Dexie won't auto-commit it early.
   const applied = await db.transaction(
     'rw',
-    [db.habits, db.monthlyPages, db.dailyPages, db.habitResults, db.appSettings],
+    exportTables(),
     async () => {
       const counted = await computeDiff(rows)
-      await putAll(rows)
+      await putAll(rows, args.today ?? scheduleToday())
       return counted
     },
   )

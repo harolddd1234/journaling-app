@@ -20,6 +20,7 @@ interface MonthlyPageProps {
   onChangeMonth: (monthId: string) => void
   onOpenSettings: () => void
   onOpenAppSettings: () => void
+  onOpenSchedule: () => void
   onOpenDaily: () => void
   onOpenDailyDate: (date: string) => void
   onOpenGoalDetail: (goalId: string) => void
@@ -30,6 +31,7 @@ export function MonthlyPage({
   onChangeMonth,
   onOpenSettings,
   onOpenAppSettings,
+  onOpenSchedule,
   onOpenDaily,
   onOpenDailyDate,
   onOpenGoalDetail,
@@ -80,9 +82,21 @@ export function MonthlyPage({
       <div className="space-y-1">
         <div className="flex items-center justify-between">
           <WeeklyDots />
-          <button type="button" onClick={onOpenAppSettings} aria-label="設定" className="text-neutral-400">
-            ⚙
-          </button>
+          <div className="flex items-center gap-2">
+            {/* 理想と現状のスケジュール (2026-11-17)。-m-2 p-2 で見た目を変えず
+                タップ領域だけ広げる(既存の×ボタン等と同じ手法)。 */}
+            <button
+              type="button"
+              onClick={onOpenSchedule}
+              aria-label="スケジュール"
+              className="-m-2 p-2 text-neutral-400"
+            >
+              🕐
+            </button>
+            <button type="button" onClick={onOpenAppSettings} aria-label="設定" className="-m-2 p-2 text-neutral-400">
+              ⚙
+            </button>
+          </div>
         </div>
 
         {dailyMessage !== undefined && (

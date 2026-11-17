@@ -1,21 +1,45 @@
 import { db } from './schema'
-import type { AppSettingsRecord, DailyPageRecord, HabitRecord, HabitResultRecord, MonthlyPageRecord } from './types'
+import type {
+  AppSettingsRecord,
+  DailyPageRecord,
+  HabitRecord,
+  HabitResultRecord,
+  MonthlyPageRecord,
+  ScheduleDayRecord,
+  SchedulePatternRecord,
+} from './types'
 
-// The five user-data tables that round-trip through export/import.
+// The user-data tables that round-trip through export/import.
 // apiKeySettings held the user's Anthropic API key and was deliberately
 // excluded even before its removal (2026-09-14, weekly review feature
 // deleted). _importSnapshots is internal bookkeeping, never exported.
-export const EXPORT_TABLE_NAMES = ['habits', 'monthlyPages', 'dailyPages', 'habitResults', 'appSettings'] as const
+// schedulePatterns/scheduleDays added 2026-11-17 (schemaVersion 9).
+export const EXPORT_TABLE_NAMES = [
+  'habits',
+  'monthlyPages',
+  'dailyPages',
+  'habitResults',
+  'appSettings',
+  'schedulePatterns',
+  'scheduleDays',
+] as const
 
 export type ExportTableName = (typeof EXPORT_TABLE_NAMES)[number]
 
-export interface ExportData {
-  habits: HabitRecord[]
-  monthlyPages: MonthlyPageRecord[]
-  dailyPages: DailyPageRecord[]
-  habitResults: HabitResultRecord[]
-  appSettings: AppSettingsRecord[]
+// Row type per exported table. ExportData indexes this by every
+// ExportTableName, so a table added to EXPORT_TABLE_NAMES without a row type
+// here is a compile error.
+interface ExportRowTypes {
+  habits: HabitRecord
+  monthlyPages: MonthlyPageRecord
+  dailyPages: DailyPageRecord
+  habitResults: HabitResultRecord
+  appSettings: AppSettingsRecord
+  schedulePatterns: SchedulePatternRecord
+  scheduleDays: ScheduleDayRecord
 }
+
+export type ExportData = { [K in ExportTableName]: ExportRowTypes[K][] }
 
 // Envelope written to the backup file. schemaVersion lets import decide
 // whether the payload needs the same shape migrations schema.ts runs on the
@@ -26,15 +50,27 @@ export interface ExportEnvelope {
   data: ExportData
 }
 
+/** Dexie tables for every exported table, in EXPORT_TABLE_NAMES order. */
+export function exportTables() {
+  return EXPORT_TABLE_NAMES.map((n) => db.table(n))
+}
+
 export async function exportAllData(): Promise<ExportData> {
-  const [habits, monthlyPages, dailyPages, habitResults, appSettings] = await Promise.all([
-    db.habits.toArray(),
-    db.monthlyPages.toArray(),
-    db.dailyPages.toArray(),
-    db.habitResults.toArray(),
-    db.appSettings.toArray(),
-  ])
-  return { habits, monthlyPages, dailyPages, habitResults, appSettings }
+  // One read transaction so a write landing mid-export can't produce a file
+  // whose tables disagree with each other.
+  return db.transaction('r', exportTables(), async () => {
+    const [habits, monthlyPages, dailyPages, habitResults, appSettings, schedulePatterns, scheduleDays] =
+      await Promise.all([
+        db.habits.toArray(),
+        db.monthlyPages.toArray(),
+        db.dailyPages.toArray(),
+        db.habitResults.toArray(),
+        db.appSettings.toArray(),
+        db.schedulePatterns.toArray(),
+        db.scheduleDays.toArray(),
+      ])
+    return { habits, monthlyPages, dailyPages, habitResults, appSettings, schedulePatterns, scheduleDays }
+  })
 }
 
 export async function buildExportEnvelope(): Promise<ExportEnvelope> {

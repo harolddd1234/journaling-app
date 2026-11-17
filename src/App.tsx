@@ -12,8 +12,21 @@ import { HabitSettingsForm } from '@/features/settings/HabitSettingsForm'
 import { AppSettingsForm } from '@/features/settings/AppSettingsForm'
 import { ImportDataView } from '@/features/importData/ImportDataView'
 import { GoalDetailPage } from '@/features/monthly/GoalDetailPage'
+import { ScheduleDayPage } from '@/features/schedule/ScheduleDayPage'
+import { PatternListPage } from '@/features/schedule/PatternListPage'
+import { PatternEditPage } from '@/features/schedule/PatternEditPage'
+import { scheduleToday } from '@/lib/schedule'
 
-type View = 'monthly' | 'daily' | 'settings' | 'appSettings' | 'import' | 'goalDetail'
+type View =
+  | 'monthly'
+  | 'daily'
+  | 'settings'
+  | 'appSettings'
+  | 'import'
+  | 'goalDetail'
+  | 'schedule'
+  | 'patternList'
+  | 'patternEdit'
 
 interface GoalDetailTarget {
   monthId: string
@@ -26,6 +39,20 @@ function App() {
   const [date, setDate] = useState(todayStr())
   const [goalDetailTarget, setGoalDetailTarget] = useState<GoalDetailTarget | null>(null)
   const [initialized, setInitialized] = useState(false)
+  // 理想と現状のスケジュール (2026-11-17). scheduleDate uses the 5:00 day
+  // boundary; scheduleReturn is where its 戻る goes back to.
+  const [scheduleDate, setScheduleDate] = useState(scheduleToday())
+  const [scheduleReturn, setScheduleReturn] = useState<'monthly' | 'daily'>('monthly')
+  const [patternId, setPatternId] = useState<string | null>(null)
+
+  function openSchedule(from: 'monthly' | 'daily', dailyDate?: string) {
+    // From the daily page's *today* (0:00 boundary) open the schedule's today
+    // (5:00 boundary): at 1:00 those differ and the calendar date would be a
+    // future schedule day where actuals can't be entered.
+    setScheduleDate(dailyDate === undefined || dailyDate === todayStr() ? scheduleToday() : dailyDate)
+    setScheduleReturn(from)
+    setView('schedule')
+  }
 
   const appSettings = useLiveQuery(() => getAppSettings(), [])
 
@@ -78,6 +105,7 @@ function App() {
           onChangeMonth={setMonthId}
           onOpenSettings={() => setView('settings')}
           onOpenAppSettings={() => setView('appSettings')}
+          onOpenSchedule={() => openSchedule('monthly')}
           onOpenDaily={() => {
             setDate(todayStr())
             setView('daily')
@@ -94,7 +122,12 @@ function App() {
       )}
 
       {view === 'daily' && (
-        <DailyPage date={date} onChangeDate={setDate} onOpenMonthly={() => setView('monthly')} />
+        <DailyPage
+          date={date}
+          onChangeDate={setDate}
+          onOpenMonthly={() => setView('monthly')}
+          onOpenSchedule={() => openSchedule('daily', date)}
+        />
       )}
 
       {view === 'settings' && (
@@ -106,6 +139,29 @@ function App() {
       )}
 
       {view === 'import' && <ImportDataView onBack={() => setView('appSettings')} />}
+
+      {view === 'schedule' && (
+        <ScheduleDayPage
+          date={scheduleDate}
+          onChangeDate={setScheduleDate}
+          onBack={() => setView(scheduleReturn)}
+          onOpenPatterns={() => setView('patternList')}
+        />
+      )}
+
+      {view === 'patternList' && (
+        <PatternListPage
+          onBack={() => setView('schedule')}
+          onOpenPattern={(id) => {
+            setPatternId(id)
+            setView('patternEdit')
+          }}
+        />
+      )}
+
+      {view === 'patternEdit' && patternId && (
+        <PatternEditPage patternId={patternId} onBack={() => setView('patternList')} />
+      )}
 
       {view === 'goalDetail' && goalDetailTarget && (
         <GoalDetailPage

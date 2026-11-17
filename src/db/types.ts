@@ -98,6 +98,56 @@ export interface AppSettingsRecord {
   updatedAt: string
 }
 
+// --- 理想と現状のスケジュール (2026-11-17) ---------------------------------
+// Times are minutes since 5:00 of the schedule day (the day runs 5:00 to the
+// next day's 4:59), so an item spanning midnight is still start < end and the
+// "no later than next 5:00" cap is simply endMin <= 1440.
+
+export type ScheduleMarker = 'blue' | 'red' | 'yellow'
+
+export interface ScheduleItem {
+  id: string
+  title: string
+  startMin: number
+  endMin: number
+  memo: string | null
+  marker: ScheduleMarker | null
+  centerPin: boolean
+}
+
+export interface ActualItem extends ScheduleItem {
+  // Id of the ideal item this was picked from (for later gap analysis), or
+  // null when the title was typed freely. May point at an item that no longer
+  // exists after the pattern was edited; that's intentional (v1 doesn't use it).
+  idealItemId: string | null
+}
+
+export interface SchedulePatternRecord {
+  id: string
+  name: string
+  // 0 = Sunday .. 6 = Saturday. A weekday belongs to at most one pattern.
+  weekdays: number[]
+  items: ScheduleItem[]
+  // Schedule day (5:00 boundary) the pattern was created. Weekday auto-apply
+  // never reaches days before this, so a new pattern doesn't rewrite history.
+  createdDate: string
+  sortOrder: number
+  updatedAt: string
+}
+
+export interface ScheduleDayRecord {
+  // Schedule day key (5:00 boundary), YYYY-MM-DD.
+  date: string
+  patternId: string | null
+  patternName: string | null
+  // null = not frozen yet: the ideal is resolved live from the patterns.
+  // Frozen (non-null) when the day is manually switched, or when a pattern
+  // change is committed while this day is already in the past.
+  idealSnapshot: ScheduleItem[] | null
+  actual: ActualItem[]
+  updatedAt: string
+}
+
 // One pre-import backup of the whole DB, taken automatically just before an
 // import is applied so the user has an in-app "undo" even if the browser
 // download of the same snapshot is lost. Only the most recent few are kept.

@@ -32,3 +32,34 @@ body {
   animation-timing-function: linear;
   animation-iteration-count: infinite;
 }
+
+/* スケジュールの日付移動(2026-11-17): 移動した方向が分かるよう横にスライドさせる */
+@keyframes slide-from-right {
+  from {
+    transform: translateX(24px);
+    opacity: 0.3;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+@keyframes slide-from-left {
+  from {
+    transform: translateX(-24px);
+    opacity: 0.3;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.animate-slide-from-right {
+  animation: slide-from-right 180ms ease-out;
+}
+
+.animate-slide-from-left {
+  animation: slide-from-left 180ms ease-out;
+}

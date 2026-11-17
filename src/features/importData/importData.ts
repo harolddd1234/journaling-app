@@ -2,6 +2,17 @@ import { HABIT_LIMIT_MAX, IMPROVEMENT_METRICS_LIMIT_MAX } from '@/lib/constants'
 import { normalizeCustomFlagLabels, normalizeCustomFlags } from '@/lib/customFlags'
 import { applyCaffeineRules, HEALTH_SCALE_FIELDS, isCaffeineTimeBand, type HealthScaleKey } from '@/lib/healthLog'
 import { EXPORT_TABLE_NAMES } from '@/db/export'
+import { addDays } from '@/lib/date'
+import {
+  computeFreezes,
+  dedupeWeekdays,
+  EARLIEST_FREEZE_DATE,
+  isRealDate,
+  normalizeWeekdays,
+  sanitizeActualItem,
+  sanitizeScheduleItem,
+  scheduleDateOf,
+} from '@/lib/schedule'
 import type { ExportData, ExportTableName } from '@/db/export'
 import type {
   AppSettingsRecord,
@@ -12,6 +23,9 @@ import type {
   HabitResultRecord,
   ImprovementMetric,
   MonthlyPageRecord,
+  ScheduleDayRecord,
+  ScheduleItem,
+  SchedulePatternRecord,
 } from '@/db/types'
 
 // A backup file larger than this is refused before we ever hand it to
@@ -305,15 +319,116 @@ function validateAppSettings(raw: unknown[]): AppSettingsRecord[] {
   ]
 }
 
+// --- schedule tables (2026-11-17) ------------------------------------------------
+
+function sanitizeItems<T extends ScheduleItem>(
+  v: unknown,
+  sanitize: (raw: unknown) => T | null,
+): { items: T[]; dropped: number } {
+  const src = Array.isArray(v) ? v : []
+  const items: T[] = []
+  const seen = new Set<string>()
+  let dropped = 0
+  for (const raw of src) {
+    const item = sanitize(raw)
+    if (item === null || seen.has(item.id)) {
+      dropped++
+      continue
+    }
+    seen.add(item.id)
+    items.push(item)
+  }
+  return { items, dropped }
+}
+
+function optNullableString(v: unknown): string | null {
+  return typeof v === 'string' && v !== '' ? v : null
+}
+
+function validateSchedulePattern(
+  raw: unknown,
+  i: number,
+  today: string,
+  counter: { dropped: number },
+): SchedulePatternRecord {
+  const o = reqObject(raw, `schedulePatterns[${i}]`)
+  const { items, dropped } = sanitizeItems(o.items, sanitizeScheduleItem)
+  counter.dropped += dropped
+  // Missing / future createdDate -> treat as created on import day (it then
+  // only auto-applies from today on). Absurdly old dates are clamped so a
+  // later freeze can't walk tens of thousands of days.
+  let createdDate = isRealDate(o.createdDate) && o.createdDate <= today ? o.createdDate : today
+  if (createdDate < EARLIEST_FREEZE_DATE) createdDate = EARLIEST_FREEZE_DATE
+  return {
+    id: reqNonEmptyString(o.id, `schedulePatterns[${i}].id`),
+    name: optString(o.name, `schedulePatterns[${i}].name`),
+    weekdays: normalizeWeekdays(o.weekdays),
+    items,
+    createdDate,
+    sortOrder: typeof o.sortOrder === 'number' && Number.isFinite(o.sortOrder) ? Math.round(o.sortOrder) : i,
+    updatedAt: optString(o.updatedAt, `schedulePatterns[${i}].updatedAt`, new Date().toISOString()),
+  }
+}
+
+function validateScheduleDay(raw: unknown, i: number, counter: { dropped: number }): ScheduleDayRecord {
+  const o = reqObject(raw, `scheduleDays[${i}]`)
+  if (!isRealDate(o.date)) fail(`scheduleDays[${i}].date の形式が不正です (${String(o.date)})`)
+  let idealSnapshot: ScheduleItem[] | null = null
+  if (Array.isArray(o.idealSnapshot)) {
+    const r = sanitizeItems(o.idealSnapshot, sanitizeScheduleItem)
+    counter.dropped += r.dropped
+    idealSnapshot = r.items
+  }
+  const actual = sanitizeItems(o.actual, sanitizeActualItem)
+  counter.dropped += actual.dropped
+  return {
+    date: o.date as string,
+    patternId: optNullableString(o.patternId),
+    patternName: optNullableString(o.patternName),
+    idealSnapshot,
+    actual: actual.items,
+    updatedAt: optString(o.updatedAt, `scheduleDays[${i}].updatedAt`, new Date().toISOString()),
+  }
+}
+
+/**
+ * Validates both schedule tables, then freezes every day in the file that was
+ * already in the past when the file was exported but still had no snapshot,
+ * using the file's own patterns. That way the past ideal recorded on the
+ * source device is what gets imported, even if this device's patterns differ
+ * or the patterns aren't selected for import.
+ */
+function validateSchedule(
+  migrated: RawTables,
+  exportedAt: unknown,
+  now: Date,
+  warnings: string[],
+): Pick<ExportData, 'schedulePatterns' | 'scheduleDays'> {
+  const today = scheduleDateOf(now)
+  const counter = { dropped: 0 }
+  const rawPatterns = migrated.schedulePatterns.map((r, i) => validateSchedulePattern(r, i, today, counter))
+  const { patterns, removed } = dedupeWeekdays([...rawPatterns].sort((a, b) => a.sortOrder - b.sortOrder))
+  const days = migrated.scheduleDays.map((r, i) => validateScheduleDay(r, i, counter))
+
+  if (counter.dropped > 0) {
+    warnings.push(`スケジュールの予定 ${counter.dropped} 件を、内容が不正なためスキップしました。`)
+  }
+  if (removed > 0) {
+    warnings.push('スケジュールのパターンで曜日が重なっていたため、先に並んでいるパターンを優先しました。')
+  }
+
+  const exported = typeof exportedAt === 'string' ? new Date(exportedAt) : null
+  const exportDay = exported && !Number.isNaN(exported.getTime()) ? scheduleDateOf(exported) : today
+  const frozen = computeFreezes(days, patterns, addDays(exportDay, -1), new Date().toISOString(), {
+    onlyExisting: true,
+  })
+  const frozenByDate = new Map(frozen.map((d) => [d.date, d]))
+  return { schedulePatterns: patterns, scheduleDays: days.map((d) => frozenByDate.get(d.date) ?? d) }
+}
+
 // --- envelope parsing --------------------------------------------------------
 
-interface RawTables {
-  habits: Record<string, unknown>[]
-  monthlyPages: Record<string, unknown>[]
-  dailyPages: Record<string, unknown>[]
-  habitResults: Record<string, unknown>[]
-  appSettings: Record<string, unknown>[]
-}
+type RawTables = Record<ExportTableName, Record<string, unknown>[]>
 
 function rawTableArray(data: Record<string, unknown>, name: ExportTableName): Record<string, unknown>[] {
   const v = data[name]
@@ -327,7 +442,12 @@ function rawTableArray(data: Record<string, unknown>, name: ExportTableName): Re
  * ExportData. Pure (no Dexie) so it is fully unit-testable; the caller passes
  * the running app's schema version.
  */
-export function parseImportText(text: string, fileSize: number, currentSchemaVersion: number): ParsedImport {
+export function parseImportText(
+  text: string,
+  fileSize: number,
+  currentSchemaVersion: number,
+  now: Date = new Date(),
+): ParsedImport {
   if (fileSize > MAX_IMPORT_FILE_BYTES) {
     throw new ImportFileError('too-large', 'ファイルが大きすぎます（上限30MB）。')
   }
@@ -369,13 +489,9 @@ export function parseImportText(text: string, fileSize: number, currentSchemaVer
     )
   }
 
-  const rawTables: RawTables = {
-    habits: rawTableArray(data, 'habits'),
-    monthlyPages: rawTableArray(data, 'monthlyPages'),
-    dailyPages: rawTableArray(data, 'dailyPages'),
-    habitResults: rawTableArray(data, 'habitResults'),
-    appSettings: rawTableArray(data, 'appSettings'),
-  }
+  // Tables missing from the file (e.g. the schedule tables in a v8 backup)
+  // come back as [], i.e. "nothing to import" for that table.
+  const rawTables = Object.fromEntries(EXPORT_TABLE_NAMES.map((n) => [n, rawTableArray(data, n)])) as RawTables
 
   const migrated = migrateRows(rawTables, sourceVersion)
   const warnings: string[] = []
@@ -400,6 +516,7 @@ export function parseImportText(text: string, fileSize: number, currentSchemaVer
     dailyPages: migrated.dailyPages.map(validateDailyPage),
     habitResults,
     appSettings: validateAppSettings(migrated.appSettings),
+    ...validateSchedule(migrated, root.exportedAt, now, warnings),
   }
 
   const counts = Object.fromEntries(
@@ -417,17 +534,17 @@ export function parseImportText(text: string, fileSize: number, currentSchemaVer
 
 // --- selection / range helpers (pure) --------------------------------------
 
-export interface ImportSelection {
-  habits: boolean
-  monthlyPages: boolean
-  dailyPages: boolean
-  habitResults: boolean
-  appSettings: boolean
-}
+// Keyed by every exported table, so a new table can't be forgotten here.
+export type ImportSelection = Record<ExportTableName, boolean>
 
-// Only these two tables are keyed by a plain calendar date and therefore
-// filterable by the range picker. The rest are all-or-nothing per checkbox.
-export const DATE_FILTERABLE_TABLES = ['dailyPages', 'habitResults'] as const
+// Tables keyed by a plain calendar date and therefore filterable by the range
+// picker. The rest are all-or-nothing per checkbox. Single source of truth
+// (the import view reads this too).
+export const DATE_FILTERABLE_TABLES = ['dailyPages', 'habitResults', 'scheduleDays'] as const satisfies readonly ExportTableName[]
+
+export function isDateFilterable(name: ExportTableName): boolean {
+  return (DATE_FILTERABLE_TABLES as readonly ExportTableName[]).includes(name)
+}
 
 export interface ImportDateRange {
   start: string
@@ -435,34 +552,31 @@ export interface ImportDateRange {
 }
 
 export function fullSelection(): ImportSelection {
-  return {
-    habits: true,
-    monthlyPages: true,
-    dailyPages: true,
-    habitResults: true,
-    appSettings: true,
-  }
+  return Object.fromEntries(EXPORT_TABLE_NAMES.map((n) => [n, true])) as ImportSelection
+}
+
+function dateKeysOf(data: ExportData): string[] {
+  return [
+    ...data.dailyPages.map((p) => p.date),
+    ...data.habitResults.map((r) => r.date),
+    ...data.scheduleDays.map((d) => d.date),
+  ]
 }
 
 /** Min/max date present across the date-keyed tables, for clamping the picker. */
 export function availableDateBounds(data: ExportData): ImportDateRange | null {
   let min: string | null = null
   let max: string | null = null
-  const consider = (d: string) => {
+  for (const d of dateKeysOf(data)) {
     if (min === null || d < min) min = d
     if (max === null || d > max) max = d
   }
-  for (const p of data.dailyPages) consider(p.date)
-  for (const r of data.habitResults) consider(r.date)
   return min !== null && max !== null ? { start: min, end: max } : null
 }
 
 /** Dates that carry any data, for the calendar's "has data" dots. */
 export function datesWithData(data: ExportData): Set<string> {
-  const s = new Set<string>()
-  for (const p of data.dailyPages) s.add(p.date)
-  for (const r of data.habitResults) s.add(r.date)
-  return s
+  return new Set(dateKeysOf(data))
 }
 
 function inRange(date: string, range: ImportDateRange | null): boolean {
@@ -482,6 +596,8 @@ export function selectedRows(
     dailyPages: selection.dailyPages ? data.dailyPages.filter((p) => inRange(p.date, range)) : [],
     habitResults: selection.habitResults ? data.habitResults.filter((r) => inRange(r.date, range)) : [],
     appSettings: selection.appSettings ? data.appSettings : [],
+    schedulePatterns: selection.schedulePatterns ? data.schedulePatterns : [],
+    scheduleDays: selection.scheduleDays ? data.scheduleDays.filter((d) => inRange(d.date, range)) : [],
   }
 }
 
@@ -495,6 +611,15 @@ export function dependencyWarnings(data: ExportData, selection: ImportSelection)
   if (selection.dailyPages && !selection.appSettings && data.dailyPages.some((p) => p.customFlags)) {
     out.push(
       'あり/なしの記録を取り込みますが「アプリ設定」を取り込まないため、ラベル未設定のスロットは画面に表示されません。',
+    )
+  }
+  if (
+    selection.scheduleDays &&
+    !selection.schedulePatterns &&
+    data.scheduleDays.some((d) => d.idealSnapshot === null)
+  ) {
+    out.push(
+      'スケジュールの記録を取り込みますが「スケジュールのパターン」を取り込まないため、理想が未確定の日（今日以降）はこの端末のパターンで表示されます。',
     )
   }
   return out

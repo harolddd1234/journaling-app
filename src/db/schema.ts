@@ -7,6 +7,8 @@ import type {
   HabitResultRecord,
   ImportSnapshotRecord,
   MonthlyPageRecord,
+  ScheduleDayRecord,
+  SchedulePatternRecord,
 } from './types'
 import { HABIT_LIMIT_DEFAULT, IMPROVEMENT_METRICS_LIMIT_DEFAULT } from '@/lib/constants'
 
@@ -16,6 +18,8 @@ export class JournalDB extends Dexie {
   dailyPages!: Table<DailyPageRecord, string>
   habitResults!: Table<HabitResultRecord, string>
   appSettings!: Table<AppSettingsRecord, string>
+  schedulePatterns!: Table<SchedulePatternRecord, string>
+  scheduleDays!: Table<ScheduleDayRecord, string>
   _importSnapshots!: Table<ImportSnapshotRecord, number>
 
   constructor() {
@@ -138,6 +142,12 @@ export class JournalDB extends Dexie {
     this.version(8).stores({
       reviewInsights: null,
       apiKeySettings: null,
+    })
+    // 理想と現状のスケジュール (2026-11-17): two new tables, no transform of
+    // existing data. db.verno (and therefore the export schemaVersion) becomes 9.
+    this.version(9).stores({
+      schedulePatterns: 'id',
+      scheduleDays: 'date',
     })
   }
 }
