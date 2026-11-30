@@ -3,6 +3,7 @@ import { normalizeCustomFlagLabels, normalizeCustomFlags } from '@/lib/customFla
 import { applyCaffeineRules, HEALTH_SCALE_FIELDS, isCaffeineTimeBand, type HealthScaleKey } from '@/lib/healthLog'
 import { EXPORT_TABLE_NAMES } from '@/db/export'
 import { addDays } from '@/lib/date'
+import { normalizeStoryEntries, type StoryNormalizeStats } from '@/lib/storyEntry'
 import {
   computeFreezes,
   dedupeWeekdays,
@@ -180,6 +181,10 @@ function migrateRows(data: RawTables, fromVersion: number): RawTables {
     })
   }
 
+  // < 10 (storyEntries string[] -> { id, text }[]) needs no step here:
+  // validateDailyPage normalizes every element by its own shape, which also
+  // covers files whose stamp and content disagree.
+
   return { ...data, dailyPages: daily, appSettings: settings }
 }
 
@@ -245,15 +250,22 @@ function validateMonthlyPage(raw: unknown, i: number): MonthlyPageRecord {
   }
 }
 
-function validateDailyPage(raw: unknown, i: number): DailyPageRecord {
+// storyEntries is checked per element, not by the file's schemaVersion: a
+// pre-v10 app can still write the v10 shape into a backup it stamps 9 (see
+// lib/storyEntry normalizeStoryEntries).
+function validateDailyPage(raw: unknown, i: number, story: StoryNormalizeStats): DailyPageRecord {
   const o = reqObject(raw, `dailyPages[${i}]`)
   const date = reqNonEmptyString(o.date, `dailyPages[${i}].date`)
   if (!DATE_RE.test(date)) fail(`dailyPages[${i}].date の形式が不正です (${date})`)
   const customFlags = coerceFlagArray(o.customFlags)
+  const normalized = normalizeStoryEntries(o.storyEntries)
+  story.dropped += normalized.stats.dropped
+  story.demoted += normalized.stats.demoted
+  story.reIssuedIds += normalized.stats.reIssuedIds
   return applyCaffeineRules({
     date,
     highlight: optString(o.highlight, `dailyPages[${i}].highlight`),
-    storyEntries: optStringArray(o.storyEntries),
+    storyEntries: normalized.entries,
     ...optScaleFields(o),
     caffeineLastTimeBand: isCaffeineTimeBand(o.caffeineLastTimeBand) ? o.caffeineLastTimeBand : undefined,
     customFlags: customFlags.some((f) => f !== undefined) ? customFlags : undefined,
@@ -510,10 +522,22 @@ export function parseImportText(
     warnings.push(`習慣の記録 ${skippedStatus} 件を、状態の値が不正なためスキップしました。`)
   }
 
+  const story: StoryNormalizeStats = { dropped: 0, demoted: 0, reIssuedIds: 0 }
+  const dailyPages = migrated.dailyPages.map((r, i) => validateDailyPage(r, i, story))
+  if (story.dropped > 0) {
+    warnings.push(`ストーリー日記の追記 ${story.dropped} 件を、内容が不正なためスキップしました。`)
+  }
+  if (story.demoted > 0) {
+    warnings.push(`ストーリー日記の追記 ${story.demoted} 件を、付加情報（時間帯・状態）が不正なため通常の追記として取り込みました。`)
+  }
+  if (story.reIssuedIds > 0) {
+    warnings.push(`ストーリー日記の追記 ${story.reIssuedIds} 件のIDが欠けているか重複していたため、振り直しました。`)
+  }
+
   const result: ExportData = {
     habits: migrated.habits.map(validateHabit),
     monthlyPages: migrated.monthlyPages.map(validateMonthlyPage),
-    dailyPages: migrated.dailyPages.map(validateDailyPage),
+    dailyPages,
     habitResults,
     appSettings: validateAppSettings(migrated.appSettings),
     ...validateSchedule(migrated, root.exportedAt, now, warnings),

@@ -1,18 +1,23 @@
 import { db } from './schema'
 import { addDays, calendarDayDiff, todayStr } from '@/lib/date'
 import { applyCaffeineRules, isHealthLogEmpty, pickHealthLogFields } from '@/lib/healthLog'
-import type { DailyPageRecord, HealthLogFields } from './types'
+import { normalizeStoryEntries } from '@/lib/storyEntry'
+import type { DailyPageRecord, HealthLogFields, StoryEntry } from './types'
 
+// storyEntries always goes through normalizeStoryEntries on the way in and
+// out: pre-v10 code can still open and write this DB (see lib/storyEntry).
 export async function getDailyPage(date: string): Promise<DailyPageRecord | undefined> {
-  return db.dailyPages.get(date)
+  const record = await db.dailyPages.get(date)
+  if (!record) return undefined
+  return { ...record, storyEntries: normalizeStoryEntries(record.storyEntries).entries }
 }
 
 export async function saveDailyPage(
   date: string,
-  data: { highlight: string; storyEntries?: string[] } & HealthLogFields,
+  data: { highlight: string; storyEntries?: StoryEntry[] } & HealthLogFields,
 ): Promise<void> {
   const highlight = data.highlight.trim()
-  const storyEntries = (data.storyEntries ?? []).map((s) => s.trim()).filter((s) => s !== '')
+  const storyEntries = normalizeStoryEntries(data.storyEntries ?? []).entries
   // Health-log fields are copied via HEALTH_LOG_KEYS (not listed by hand) so a
   // newly added field can't be forgotten here and wiped by the put below.
   const healthLog = applyCaffeineRules(pickHealthLogFields(data))

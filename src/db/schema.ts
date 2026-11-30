@@ -22,8 +22,9 @@ export class JournalDB extends Dexie {
   scheduleDays!: Table<ScheduleDayRecord, string>
   _importSnapshots!: Table<ImportSnapshotRecord, number>
 
-  constructor() {
-    super('journaling-app-db')
+  // The name is injectable only so the upgrade test can use its own database.
+  constructor(name = 'journaling-app-db') {
+    super(name)
     this.version(1).stores({
       habits: 'habitId, sortOrder',
       monthlyPages: 'monthId',
@@ -149,7 +150,54 @@ export class JournalDB extends Dexie {
       schedulePatterns: 'id',
       scheduleDays: 'date',
     })
+    // ストーリー日記「出来事を記録」 (2026-11-30): storyEntries string[] ->
+    // { id, text }[] (entries written by the new form also carry
+    // `structured`). Bumped (unlike optional-field additions) because pre-v10
+    // import validation silently drops non-string elements; v10 makes such
+    // a backup be refused instead. The transform is inlined and never throws:
+    // a failing upgrade aborts the open and leaves the app stuck loading, and
+    // it must not follow later changes to src/lib. Anything already in the
+    // object shape (e.g. written by this code before a reopen) is kept.
+    this.version(10)
+      .stores({})
+      .upgrade(async (tx) => {
+        await tx
+          .table('dailyPages')
+          .toCollection()
+          .modify((record: Record<string, unknown>) => {
+            const raw: unknown[] = Array.isArray(record.storyEntries) ? record.storyEntries : []
+            const seen = new Set<string>()
+            const out: Record<string, unknown>[] = []
+            for (const item of raw) {
+              if (typeof item === 'string') {
+                const text = item.trim()
+                if (text !== '') out.push({ id: upgradeId(seen), text })
+              } else if (typeof item === 'object' && item !== null && !Array.isArray(item)) {
+                const obj = item as Record<string, unknown>
+                if (typeof obj.text !== 'string') continue
+                const id = typeof obj.id === 'string' && obj.id !== '' && !seen.has(obj.id) ? obj.id : upgradeId(seen)
+                seen.add(id)
+                out.push({ ...obj, id })
+              }
+            }
+            record.storyEntries = out
+          })
+      })
   }
+}
+
+// Frozen copy for version(10) only (see above); new code uses lib/storyEntry.
+function upgradeId(seen: Set<string>): string {
+  let id: string
+  do {
+    try {
+      id = crypto.randomUUID()
+    } catch {
+      id = `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+    }
+  } while (seen.has(id))
+  seen.add(id)
+  return id
 }
 
 export const db = new JournalDB()

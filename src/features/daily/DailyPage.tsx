@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { getDailyPage, saveDailyPage } from '@/db/dailyPages'
 import { getAppSettings } from '@/db/appSettings'
@@ -6,7 +6,16 @@ import { getMonthlyPage } from '@/db/monthlyPages'
 import { addDays, toMonthId } from '@/lib/date'
 import { normalizeCustomFlagLabels } from '@/lib/customFlags'
 import { initialHealthLog } from '@/lib/healthLog'
-import type { DailyPageRecord, HealthLog } from '@/db/types'
+import {
+  applyDraft,
+  draftMatchesEntry,
+  isDraftCommittable,
+  isDraftEmpty,
+  newDraft,
+  type StoryDraft,
+} from '@/lib/storyEntry'
+import { clearStoredDraft, loadStoredDraft, saveStoredDraft } from '@/lib/storyDraftStore'
+import type { DailyPageRecord, HealthLog, StoryEntry } from '@/db/types'
 import { MarqueeText } from '@/components/MarqueeText'
 import { HighlightInput } from './HighlightInput'
 import { StorySection } from './StorySection'
@@ -28,14 +37,39 @@ interface DailyPageProps {
 interface PendingSave {
   date: string
   highlight: string
-  storyEntries: string[]
+  storyEntries: StoryEntry[]
   healthLog: HealthLog
+}
+
+/**
+ * A stored draft worth reopening for this day's entries, or null. An edit
+ * draft whose entry is gone or unchanged is dropped; a new draft whose id was
+ * already committed (e.g. on hide) reopens as an edit of it.
+ */
+function restorableDraft(date: string, entries: StoryEntry[]): StoryDraft | null {
+  const stored = loadStoredDraft(date)
+  if (!stored) return null
+  const entry = entries.find((e) => e.id === stored.id)
+  if (stored.mode === 'edit' && (!entry || draftMatchesEntry(stored, entry))) {
+    clearStoredDraft(date)
+    return null
+  }
+  if (entry && !entry.structured) {
+    clearStoredDraft(date)
+    return null
+  }
+  return entry ? { ...stored, mode: 'edit' } : stored
 }
 
 export function DailyPage({ date, onChangeDate, onOpenMonthly, onOpenSchedule }: DailyPageProps) {
   const [loaded, setLoaded] = useState(false)
   const [highlight, setHighlight] = useState('')
-  const [storyEntries, setStoryEntries] = useState<string[]>([])
+  const [storyEntries, setStoryEntries] = useState<StoryEntry[]>([])
+  // The one open 「出来事を記録」 form. Lives here, not in StorySection, so it
+  // survives the section collapsing and is reachable from the leave handlers
+  // below. Not part of the autosave: it only reaches storyEntries on commit.
+  const [draft, setDraft] = useState<StoryDraft | null>(null)
+  const [draftRestored, setDraftRestored] = useState(false)
   const [healthLog, setHealthLog] = useState<HealthLog>(EMPTY_HEALTH_LOG)
   const [prevHealthLog, setPrevHealthLog] = useState<DailyPageRecord | undefined>(undefined)
   const [storyOpen, setStoryOpen] = useState(false)
@@ -64,6 +98,79 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly, onOpenSchedule }:
   // timer, so a save + re-render can't land mid-composition and force-commit
   // the candidate on some Android/IME setups.
   const isComposingRef = useRef(false)
+  // Synchronous mirrors for the leave handlers, which run from listeners bound
+  // on the first render (so they must read refs, never state). committedRef is
+  // the latest loaded state of the date in loadedDateRef; it is only written
+  // from effects, and only once that date's fetch has landed, so a leave
+  // handler can never pair one date with another date's entries.
+  const draftRef = useRef<StoryDraft | null>(null)
+  const committedRef = useRef<PendingSave | null>(null)
+  const loadedDateRef = useRef<string | null>(null)
+
+  // useCallback (refs and state setters only): StorySection is memoized to
+  // avoid re-rendering its textareas mid IME composition, so the callbacks
+  // passed to it must keep their identity.
+  const updateDraft = useCallback((next: StoryDraft | null) => {
+    draftRef.current = next
+    setDraft(next)
+    // Backed up on every change (not just on leave): iOS can kill a PWA in
+    // the background without firing pagehide.
+    if (next !== null) {
+      if (isDraftEmpty(next)) clearStoredDraft(next.date)
+      else saveStoredDraft(next)
+    }
+  }, [])
+
+  const closeDraft = useCallback(() => {
+    const d = draftRef.current
+    if (d) clearStoredDraft(d.date)
+    draftRef.current = null
+    setDraft(null)
+    setDraftRestored(false)
+  }, [])
+
+  /**
+   * Leave rule for an open form (spec 更新履歴 2026-11-30):
+   * - 'stay' (app hidden / pagehide, page may come back): commit if the
+   *   required fields are in, keeping the form open as an edit of the entry.
+   * - 'close' (story section collapsed): commit and close the form.
+   * - 'leave' (date change / unmount): commit; state is about to be dropped.
+   * Not committable: the localStorage backup (kept on every change) stays, so
+   * the draft reopens next time this day is shown.
+   */
+  const commitDraftOnLeave = useCallback((kind: 'stay' | 'close' | 'leave') => {
+    const d = draftRef.current
+    if (d === null) return
+    const base = committedRef.current
+    if (!isDraftCommittable(d) || base === null || base.date !== d.date) {
+      if (kind !== 'stay') {
+        draftRef.current = null
+        setDraft(null)
+        setDraftRestored(false)
+      }
+      return
+    }
+    const next = applyDraft(base.storyEntries, d, new Date())
+    if (next !== base.storyEntries) {
+      // Start from the newest pending save of this date if there is one: it
+      // is the same state, but keeps an unsaved highlight/health edit intact.
+      const pending = pendingSaveRef.current
+      const from = pending !== null && pending.date === d.date ? pending : base
+      pendingSaveRef.current = { ...from, storyEntries: next }
+      committedRef.current = { ...base, storyEntries: next }
+    }
+    if (kind === 'leave') {
+      clearStoredDraft(d.date)
+      draftRef.current = null
+      return
+    }
+    setStoryEntries(next)
+    if (kind === 'close') {
+      closeDraft()
+    } else {
+      updateDraft({ ...d, mode: 'edit' })
+    }
+  }, [closeDraft, updateDraft])
 
   function scheduleSave() {
     if (timerRef.current !== null) clearTimeout(timerRef.current)
@@ -95,20 +202,45 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly, onOpenSchedule }:
     setLoaded(false)
     setSaveStatus('idle')
     skipNextSaveRef.current = true
+    loadedDateRef.current = null
+    committedRef.current = null
+    draftRef.current = null
+    setDraft(null)
+    setDraftRestored(false)
     void Promise.all([getDailyPage(date), getDailyPage(addDays(date, -1))]).then(([existing, prev]) => {
       if (cancelled) return
+      const entries = existing?.storyEntries ?? []
+      const healthLog = initialHealthLog(existing, prev)
       setHighlight(existing?.highlight ?? '')
-      setStoryEntries(existing?.storyEntries ?? [])
-      setHealthLog(initialHealthLog(existing, prev))
+      setStoryEntries(entries)
+      setHealthLog(healthLog)
       setPrevHealthLog(prev)
+      loadedDateRef.current = date
+      committedRef.current = { date, highlight: existing?.highlight ?? '', storyEntries: entries, healthLog }
+      const restored = restorableDraft(date, entries)
+      if (restored) {
+        draftRef.current = restored
+        setDraft(restored)
+        setDraftRestored(true)
+        setStoryOpen(true)
+      }
       setLoaded(true)
     })
     return () => {
       cancelled = true
-      // Leaving this date (navigation or unmount): don't wait out the debounce.
+      // Leaving this date (navigation or unmount): commit an open form, then
+      // don't wait out the debounce.
+      commitDraftOnLeave('leave')
       flush()
     }
-  }, [date])
+    // commitDraftOnLeave is stable (useCallback over refs/setters only).
+  }, [date, commitDraftOnLeave])
+
+  // Keep committedRef on the current state of the loaded date (see above).
+  useEffect(() => {
+    if (!loaded || loadedDateRef.current !== date) return
+    committedRef.current = { date, highlight, storyEntries, healthLog }
+  }, [date, highlight, storyEntries, healthLog, loaded])
 
   useEffect(() => {
     if (!loaded) return
@@ -130,11 +262,16 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly, onOpenSchedule }:
   // Debounce delay is long enough that closing the tab, an OS tab discard, or
   // the PWA autoUpdate reload could drop the last edit. flush() on the way out.
   useEffect(() => {
+    // Both count as 'stay': the page can come back (app switch, notification
+    // centre, bfcache), so the form stays open as an edit of what was saved.
     function handlePageHide() {
+      commitDraftOnLeave('stay')
       flush()
     }
     function handleVisibility() {
-      if (document.visibilityState === 'hidden') flush()
+      if (document.visibilityState !== 'hidden') return
+      commitDraftOnLeave('stay')
+      flush()
     }
     window.addEventListener('pagehide', handlePageHide)
     document.addEventListener('visibilitychange', handleVisibility)
@@ -142,7 +279,7 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly, onOpenSchedule }:
       window.removeEventListener('pagehide', handlePageHide)
       document.removeEventListener('visibilitychange', handleVisibility)
     }
-  }, [])
+  }, [commitDraftOnLeave])
 
   function handleCompositionStart() {
     isComposingRef.current = true
@@ -156,6 +293,30 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly, onOpenSchedule }:
     isComposingRef.current = false
     if (pendingSaveRef.current !== null) scheduleSave()
   }
+
+  function toggleStory() {
+    if (storyOpen) {
+      // Collapsing unmounts the section: apply the leave rule first.
+      commitDraftOnLeave('close')
+      setStoryOpen(false)
+      return
+    }
+    setStoryOpen(true)
+    // A draft backed up when the section was closed earlier on this day.
+    if (draftRef.current === null) {
+      const restored = restorableDraft(date, storyEntries)
+      if (restored) {
+        draftRef.current = restored
+        setDraft(restored)
+        setDraftRestored(true)
+      }
+    }
+  }
+
+  const startNewDraft = useCallback(() => {
+    setDraftRestored(false)
+    updateDraft(newDraft(date, new Date()))
+  }, [date, updateDraft])
 
   if (!loaded) {
     return <p className="p-4 text-sm text-neutral-500">読み込み中...</p>
@@ -197,16 +358,21 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly, onOpenSchedule }:
       <HighlightInput value={highlight} onChange={setHighlight} />
 
       <div>
-        <button
-          type="button"
-          onClick={() => setStoryOpen((open) => !open)}
-          className="text-sm text-neutral-500 underline"
-        >
+        <button type="button" onClick={toggleStory} className="text-sm text-neutral-500 underline">
           {storyOpen ? '− ストーリー日記を閉じる' : '＋ ストーリー日記を書く（任意）'}
         </button>
         {storyOpen && (
           <div className="mt-3">
-            <StorySection value={storyEntries} onChange={setStoryEntries} />
+            <StorySection
+              date={date}
+              value={storyEntries}
+              onChange={setStoryEntries}
+              draft={draft}
+              onDraftChange={updateDraft}
+              onDraftClose={closeDraft}
+              onStartNew={startNewDraft}
+              restored={draftRestored}
+            />
           </div>
         )}
       </div>

@@ -17,17 +17,31 @@ interface ScoreInputProps {
   // Short reference note shown faintly on the label's row (e.g. what "1 cup"
   // means). Kept on the same row so it doesn't add a line every day.
   hint?: string
+  // Word for the selected value, shown right after the label (e.g. "低め").
+  valueLabel?: string
 }
 
 const DEFAULT_SCORES = Array.from({ length: 5 }, (_, i) => i + 1)
 
-export function ScoreInput({ label, value, prevValue, onChange, options = DEFAULT_SCORES, labels, hint }: ScoreInputProps) {
+export function ScoreInput({
+  label,
+  value,
+  prevValue,
+  onChange,
+  options = DEFAULT_SCORES,
+  labels,
+  hint,
+  valueLabel,
+}: ScoreInputProps) {
   const id = useId()
   return (
     <div className="space-y-1">
       <div className="flex items-baseline justify-between gap-2">
         <h3 id={`${id}-label`} className="text-sm font-medium text-neutral-500">
           {label}
+          {valueLabel && (
+            <span className="ml-2 font-normal text-neutral-900 dark:text-neutral-100">{valueLabel}</span>
+          )}
         </h3>
         {hint && (
           <span id={`${id}-hint`} className="text-[10px] text-neutral-400">

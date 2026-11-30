@@ -1,4 +1,17 @@
-import type { DailyPageRecord } from '@/db/types'
+import type { DailyPageRecord, StoryStructured } from '@/db/types'
+import { formatStoryText } from '@/lib/storyEntry'
+
+// Every optional field of a structured story entry set, so the round trips
+// below also cover the nested shape.
+const FULL_STRUCTURED: Required<StoryStructured> = {
+  timeSlot: 'other',
+  otherLabel: 'ギタドラ',
+  ratings: { focus: 2, mood: 3, sleepiness: 4, headache: 1 },
+  event: '出来事',
+  insight: '気づき',
+  createdAt: '2026-10-14T10:00:00.000Z',
+  updatedAt: '2026-10-14T11:00:00.000Z',
+}
 
 // A daily page with every field set. Typed Required<> on purpose: adding a
 // field to DailyPageRecord makes this fail to compile until it's filled in,
@@ -7,7 +20,10 @@ import type { DailyPageRecord } from '@/db/types'
 export const FULL_DAILY_PAGE: Required<DailyPageRecord> = {
   date: '2026-10-14',
   highlight: 'ハイライト',
-  storyEntries: ['ストーリー'],
+  storyEntries: [
+    { id: 'story-1', text: 'ストーリー' },
+    { id: 'story-2', text: formatStoryText(FULL_STRUCTURED), structured: FULL_STRUCTURED },
+  ],
   moodScore: 4,
   sleepQuality: 3,
   morningCondition: 2,

@@ -11,6 +11,7 @@ import {
 } from './importData'
 import type { ExportData } from '@/db/export'
 import { FULL_DAILY_PAGE } from '@/test/fullDailyPage'
+import { STORY_MARK } from '@/lib/storyEntry'
 
 const CURRENT = 6
 
@@ -289,7 +290,69 @@ describe('parseImportText — record validation & normalization', () => {
 describe('shape migration', () => {
   it('converts storyNote -> storyEntries for pre-v3 backups', () => {
     const res = parse(envelope({ dailyPages: [{ date: '2026-08-01', highlight: '', storyNote: 'hello' }] }, 2))
-    expect(res.data.dailyPages[0].storyEntries).toEqual(['hello'])
+    const entries = res.data.dailyPages[0].storyEntries
+    expect(entries).toHaveLength(1)
+    expect(entries[0].text).toBe('hello')
+    expect(typeof entries[0].id).toBe('string')
+  })
+
+  it('converts v9 string[] storyEntries to { id, text } without warnings', () => {
+    const res = parse(envelope({ dailyPages: [{ date: '2026-08-01', highlight: '', storyEntries: ['a', ' ', 'b'] }] }, 6))
+    expect(res.data.dailyPages[0].storyEntries.map((e) => e.text)).toEqual(['a', 'b'])
+    expect(res.warnings.filter((w) => w.includes('ストーリー'))).toEqual([])
+  })
+
+  // A pre-v10 app can still open a v10 DB and export it stamped with its own
+  // (older) version, so the shape is judged per element, not by the stamp.
+  it('keeps object entries in a file stamped with an older version', () => {
+    const entry = FULL_DAILY_PAGE.storyEntries[1]
+    const res = parse(envelope({ dailyPages: [{ date: '2026-08-01', highlight: '', storyEntries: ['old', entry] }] }, 5))
+    const entries = res.data.dailyPages[0].storyEntries
+    expect(entries[0].text).toBe('old')
+    expect(entries[1]).toEqual(entry)
+  })
+
+  it('keeps an entry with broken structured data as a plain entry, with a warning', () => {
+    const res = parse(
+      envelope({
+        dailyPages: [
+          {
+            date: '2026-08-01',
+            highlight: '',
+            storyEntries: [{ id: 'x', text: '本文', structured: { timeSlot: 'noon', event: 'e', ratings: {} } }],
+          },
+        ],
+      }),
+    )
+    expect(res.data.dailyPages[0].storyEntries).toEqual([{ id: 'x', text: '本文' }])
+    expect(res.warnings.some((w) => w.includes('通常の追記'))).toBe(true)
+  })
+
+  it('drops out-of-range ratings, rebuilds text and re-issues duplicate ids', () => {
+    const structured = { timeSlot: 'morning', event: ' e ', ratings: { focus: 9, mood: 2 }, createdAt: 'c', updatedAt: 'u' }
+    const res = parse(
+      envelope({
+        dailyPages: [
+          {
+            date: '2026-08-01',
+            highlight: '',
+            storyEntries: [
+              { id: 'dup', text: 'stale', structured },
+              { id: 'dup', text: 'plain' },
+              42,
+            ],
+          },
+        ],
+      }),
+    )
+    const [a, b] = res.data.dailyPages[0].storyEntries
+    expect(a.structured?.ratings).toEqual({ mood: 2 })
+    expect(a.structured?.event).toBe('e')
+    expect(a.text).toBe(`${STORY_MARK}朝\n気分2（微妙）\n【出来事】\ne`)
+    expect(b.id).not.toBe('dup')
+    expect(res.data.dailyPages[0].storyEntries).toHaveLength(2)
+    expect(res.warnings.some((w) => w.includes('スキップ'))).toBe(true)
+    expect(res.warnings.some((w) => w.includes('振り直し'))).toBe(true)
   })
 
   it('converts breakfastEaten/alcohol/medication -> customFlags for pre-v5 backups', () => {

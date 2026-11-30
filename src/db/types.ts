@@ -63,10 +63,44 @@ export type HealthLog = { [K in Exclude<keyof HealthLogFields, 'customFlags'>]: 
   customFlags: (boolean | undefined)[]
 }
 
+// --- ストーリー日記 (2026-11-30: string[] -> StoryEntry[]) -------------------
+// Time slot of a 「出来事を記録」 entry. Stored as a readable string for the
+// external Claude analysis. NOT the same scale as CaffeineTimeBand: its
+// 'morning' is 5:00-9:00 here vs 6:00-11:00 there. Changing a boundary later
+// means adding a new value, never reinterpreting these.
+export type StoryTimeSlot = 'prevNight' | 'morning' | 'forenoon' | 'afternoon' | 'evening' | 'other'
+
+export type StoryRatingKey = 'focus' | 'mood' | 'sleepiness' | 'headache'
+
+export type StoryRating = 1 | 2 | 3 | 4 | 5
+
+// Only answered keys are present (unanswered != any value).
+export type StoryRatings = Partial<Record<StoryRatingKey, StoryRating>>
+
+export interface StoryStructured {
+  timeSlot: StoryTimeSlot
+  // Free text for timeSlot 'other' only (e.g. ギタドラ, 通院). Optional.
+  otherLabel?: string
+  ratings: StoryRatings
+  event: string
+  insight?: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface StoryEntry {
+  id: string
+  // For an entry with `structured`, a derived value rebuilt from it on every
+  // save/import (lib/storyEntry formatStoryText) and never edited by hand.
+  // Kept so the JSON reads on its own and as the rollback path to string[].
+  text: string
+  structured?: StoryStructured
+}
+
 export interface DailyPageRecord extends HealthLogFields {
   date: string
   highlight: string
-  storyEntries: string[]
+  storyEntries: StoryEntry[]
   updatedAt: string
 }
 
