@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie'
+import dexieCloud, { type DexieCloudOptions } from 'dexie-cloud-addon'
 import type {
   AppSettingsRecord,
   CustomFlagLabel,
@@ -12,6 +13,10 @@ import type {
 } from './types'
 import { HABIT_LIMIT_DEFAULT, IMPROVEMENT_METRICS_LIMIT_DEFAULT } from '@/lib/constants'
 
+// Public Dexie Cloud DB URL. Unset (as in stage ② of the rollout, and in
+// tests) means no sync and no network access at all.
+const CLOUD_DB_URL: string | undefined = import.meta.env.VITE_DEXIE_CLOUD_URL || undefined
+
 export class JournalDB extends Dexie {
   habits!: Table<HabitRecord, string>
   monthlyPages!: Table<MonthlyPageRecord, string>
@@ -24,7 +29,24 @@ export class JournalDB extends Dexie {
 
   // The name is injectable only so the upgrade test can use its own database.
   constructor(name = 'journaling-app-db') {
-    super(name)
+    // Cloud sync (spec ◎クラウド同期): the addon is always loaded, and only the
+    // presence of the DB URL turns syncing on. Removing the addon later would
+    // stop recording changes on a logged-in device, so roll back by unsetting
+    // the URL instead.
+    super(name, { addons: [dexieCloud] })
+    // Always configured, even without a URL: unconfigured, the addon treats
+    // _importSnapshots as a synced table, whose auto-increment key it rejects
+    // (breaking the import's pre-apply backup), and mounts its own built-in
+    // login UI. nameSuffix false keeps the existing IndexedDB name (and data)
+    // once a URL is set.
+    this.cloud.configure({
+      ...(CLOUD_DB_URL ? { databaseUrl: CLOUD_DB_URL } : {}),
+      nameSuffix: false,
+      unsyncedTables: ['_importSnapshots'],
+      customLoginGui: true,
+      requireAuth: false,
+      tryUseServiceWorker: false,
+    } as DexieCloudOptions)
     this.version(1).stores({
       habits: 'habitId, sortOrder',
       monthlyPages: 'monthId',
@@ -181,6 +203,37 @@ export class JournalDB extends Dexie {
               }
             }
             record.storyEntries = out
+          })
+      })
+    // customFlags empty slots undefined -> null (2026-12-03). Dexie Cloud sends
+    // an array with undefined holes as an object ({"0":true,"2":false}); a
+    // null-filled array arrives as an array. This is the LAST upgrade allowed
+    // to transform data: it ships before any device logs in (no DB URL yet),
+    // whereas once syncing, an upgrade would run separately on every device
+    // and conflict with sync. schema.test.ts fails on any later .upgrade().
+    // Inlined and never throws, like version(10); writes made by an upgrade
+    // are not queued for sync (checked in the addon source).
+    this.version(11)
+      .stores({})
+      .upgrade(async (tx) => {
+        await tx
+          .table('dailyPages')
+          .toCollection()
+          .modify((record: Record<string, unknown>) => {
+            try {
+              const raw = record.customFlags
+              if (raw === undefined) return
+              const src = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {}
+              const flags: (boolean | null)[] = []
+              for (let i = 0; i < 5; i++) {
+                const v = src[i]
+                flags.push(typeof v === 'boolean' ? v : null)
+              }
+              if (flags.some((f) => f !== null)) record.customFlags = flags
+              else delete record.customFlags
+            } catch {
+              // Leave the record as is; readers accept every old shape.
+            }
           })
       })
   }

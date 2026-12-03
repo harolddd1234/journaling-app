@@ -7,7 +7,7 @@ import {
   SLEEP_BEDTIME_THRESHOLD_DEFAULT,
   SLEEP_WAKETIME_THRESHOLD_DEFAULT,
 } from '@/lib/constants'
-import { normalizeCustomFlagLabels } from '@/lib/customFlags'
+import { customFlagsForStorage, normalizeCustomFlagLabels, normalizeCustomFlags } from '@/lib/customFlags'
 import { currentWeekKey } from '@/lib/week'
 import { todayStr } from '@/lib/date'
 import { DAILY_MESSAGES } from '@/lib/dailyMessages'
@@ -94,7 +94,7 @@ export async function setCustomFlagFlags(
 // whether the destructive-change confirmation dialog is needed before a
 // label edit, and to tell the user how much data is at stake.
 export async function countCustomFlagEntries(slotIndex: number): Promise<number> {
-  return db.dailyPages.filter((r) => r.customFlags?.[slotIndex] !== undefined).count()
+  return db.dailyPages.filter((r) => normalizeCustomFlags(r.customFlags)[slotIndex] !== null).count()
 }
 
 // Renames a slot's label, optionally clearing every day's stored value for
@@ -113,9 +113,14 @@ export async function renameCustomFlag(slotIndex: number, label: string, clearDa
 
     if (clearData) {
       await db.dailyPages.toCollection().modify((record) => {
-        if (record.customFlags && record.customFlags[slotIndex] !== undefined) {
-          record.customFlags[slotIndex] = undefined
-        }
+        if (record.customFlags === undefined) return
+        // Normalized (any old shape -> null-filled array) and dropped when no
+        // value is left, the same storage form saveDailyPage writes.
+        const flags = normalizeCustomFlags(record.customFlags)
+        flags[slotIndex] = null
+        const stored = customFlagsForStorage(flags)
+        if (stored) record.customFlags = stored
+        else delete record.customFlags
       })
     }
   })

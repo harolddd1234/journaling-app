@@ -4,6 +4,8 @@ import { calendarDayDiff } from '@/lib/date'
 import { HEALTH_LOG_KEYS } from '@/lib/healthLog'
 import { FULL_DAILY_PAGE } from '@/test/fullDailyPage'
 import { getDailyPage, getDaysSinceLastHighlight, saveDailyPage } from './dailyPages'
+import { exportAllData } from './export'
+import { stripSyncFields } from './syncFields'
 
 beforeEach(async () => {
   await Promise.all(db.tables.map((t) => t.clear()))
@@ -13,7 +15,8 @@ describe('saveDailyPage', () => {
   it('round-trips every field', async () => {
     const { date, updatedAt: _updatedAt, ...data } = FULL_DAILY_PAGE
     await saveDailyPage(date, data)
-    const { updatedAt, ...saved } = (await getDailyPage(date))!
+    // The cloud-sync addon adds owner/realmId on every put; not user data.
+    const { updatedAt, ...saved } = stripSyncFields((await getDailyPage(date))!)
     expect(saved).toEqual({ ...data, date })
     expect(typeof updatedAt).toBe('string')
   })
@@ -23,7 +26,8 @@ describe('saveDailyPage', () => {
   it('keeps the stored (= exported) key names stable', async () => {
     const { date, ...data } = FULL_DAILY_PAGE
     await saveDailyPage(date, data)
-    expect(Object.keys((await getDailyPage(date))!).sort()).toEqual(
+    const exported = (await exportAllData()).dailyPages[0]
+    expect(Object.keys(exported).sort()).toEqual(
       [
         'activityStartMinutes',
         'alcoholAmount',
@@ -62,8 +66,25 @@ describe('saveDailyPage', () => {
 
   it('deletes the page when everything is empty', async () => {
     await saveDailyPage('2026-10-01', { highlight: 'x' })
-    await saveDailyPage('2026-10-01', { highlight: '  ', customFlags: [undefined, undefined, undefined, undefined, undefined] })
+    await saveDailyPage('2026-10-01', { highlight: '  ', customFlags: [null, null, null, null, null] })
     expect(await getDailyPage('2026-10-01')).toBeUndefined()
+  })
+
+  // Dexie Cloud turns an array with undefined holes into an object, so empty
+  // slots are stored as null (v11, spec 2026-12-03).
+  it('stores customFlags empty slots as null and omits an all-empty array', async () => {
+    await saveDailyPage('2026-10-01', { highlight: 'x', customFlags: [true, null, false] })
+    expect((await db.dailyPages.get('2026-10-01'))?.customFlags).toEqual([true, null, false, null, null])
+    await saveDailyPage('2026-10-01', { highlight: 'x', customFlags: [null, null, null, null, null] })
+    expect((await db.dailyPages.get('2026-10-01'))?.customFlags).toBeUndefined()
+  })
+
+  it('reads every older customFlags shape as the null-filled array', async () => {
+    // Pre-v11 code writing undefined holes, and the object shape sync can deliver.
+    await db.dailyPages.put({ date: '2026-10-01', highlight: 'a', storyEntries: [], updatedAt: '', customFlags: [true, undefined, false] as never })
+    await db.dailyPages.put({ date: '2026-10-02', highlight: 'b', storyEntries: [], updatedAt: '', customFlags: { 0: true, 2: false } as never })
+    expect((await getDailyPage('2026-10-01'))?.customFlags).toEqual([true, null, false, null, null])
+    expect((await getDailyPage('2026-10-02'))?.customFlags).toEqual([true, null, false, null, null])
   })
 
   it('drops the time band when 0 cups is saved', async () => {

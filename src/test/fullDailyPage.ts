@@ -32,7 +32,7 @@ export const FULL_DAILY_PAGE: Required<DailyPageRecord> = {
   alcoholAmount: 2,
   caffeineAmount: 3,
   caffeineLastTimeBand: 'evening',
-  customFlags: [true, false, undefined, true, undefined],
+  customFlags: [true, false, null, true, null],
   bedTime: '23:30',
   wakeTime: '07:00',
   activityStartMinutes: 15,

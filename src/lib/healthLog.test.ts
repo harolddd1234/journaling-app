@@ -58,7 +58,9 @@ describe('applyCaffeineRules', () => {
 describe('isHealthLogEmpty', () => {
   it('is true when nothing is entered', () => {
     expect(isHealthLogEmpty({})).toBe(true)
-    expect(isHealthLogEmpty({ customFlags: [undefined, undefined] })).toBe(true)
+    expect(isHealthLogEmpty({ customFlags: [null, null] })).toBe(true)
+    // Pre-v11 undefined holes still read as empty.
+    expect(isHealthLogEmpty({ customFlags: [undefined, undefined] as never })).toBe(true)
   })
 
   it('treats 0 as an entry, not as empty', () => {
@@ -84,7 +86,7 @@ describe('initialHealthLog', () => {
     expect(log.caffeineLastTimeBand).toBeUndefined()
     expect(log.alcoholAmount).toBeUndefined()
     expect(log.activityStartMinutes).toBeUndefined()
-    expect(log.customFlags.every((f) => f === undefined)).toBe(true)
+    expect(log.customFlags).toEqual([null, null, null, null, null])
   })
 
   it("loads every field of today's page", () => {

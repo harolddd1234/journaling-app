@@ -1,5 +1,6 @@
 import { db } from './schema'
 import { addDays, calendarDayDiff, todayStr } from '@/lib/date'
+import { customFlagsForStorage } from '@/lib/customFlags'
 import { applyCaffeineRules, isHealthLogEmpty, pickHealthLogFields } from '@/lib/healthLog'
 import { normalizeStoryEntries } from '@/lib/storyEntry'
 import type { DailyPageRecord, HealthLogFields, StoryEntry } from './types'
@@ -9,7 +10,12 @@ import type { DailyPageRecord, HealthLogFields, StoryEntry } from './types'
 export async function getDailyPage(date: string): Promise<DailyPageRecord | undefined> {
   const record = await db.dailyPages.get(date)
   if (!record) return undefined
-  return { ...record, storyEntries: normalizeStoryEntries(record.storyEntries).entries }
+  const out: DailyPageRecord = { ...record, storyEntries: normalizeStoryEntries(record.storyEntries).entries }
+  // customFlags likewise (undefined holes from pre-v11 code, see lib/customFlags).
+  const customFlags = customFlagsForStorage(record.customFlags)
+  if (customFlags) out.customFlags = customFlags
+  else delete out.customFlags
+  return out
 }
 
 export async function saveDailyPage(
@@ -21,8 +27,7 @@ export async function saveDailyPage(
   // Health-log fields are copied via HEALTH_LOG_KEYS (not listed by hand) so a
   // newly added field can't be forgotten here and wiped by the put below.
   const healthLog = applyCaffeineRules(pickHealthLogFields(data))
-  const customFlags = healthLog.customFlags ?? []
-  healthLog.customFlags = customFlags.some((f) => f !== undefined) ? customFlags : undefined
+  healthLog.customFlags = customFlagsForStorage(healthLog.customFlags)
 
   if (highlight === '' && storyEntries.length === 0 && isHealthLogEmpty(healthLog)) {
     await db.dailyPages.delete(date)

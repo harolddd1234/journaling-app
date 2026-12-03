@@ -86,6 +86,21 @@ describe('applyImport', () => {
     expect(await db._importSnapshots.count()).toBe(2)
   })
 
+  // The cloud-sync addon stamps owner/realmId on every put, even with no DB
+  // URL and nobody logged in. Rows written through it (not hand-made ones)
+  // must come out of the pre-import backup without them.
+  it('keeps cloud-sync fields out of the pre-import backup', async () => {
+    await db.dailyPages.put(daily('2026-07-01', 'keep'))
+    expect(Object.keys((await db.dailyPages.get('2026-07-01'))!)).toContain('owner')
+    const parsed = makeParsed({ dailyPages: [daily('2026-08-01')] })
+    await applyImport({ parsed, selection: fullSelection(), range: null, makeBackup: true })
+    const snapshot = (await db._importSnapshots.toArray())[0]
+    const backedUp = JSON.parse(snapshot.envelope).data.dailyPages[0]
+    expect(backedUp.highlight).toBe('keep')
+    expect(Object.keys(backedUp)).not.toContain('owner')
+    expect(Object.keys(backedUp)).not.toContain('realmId')
+  })
+
   it('rolls back every table when one write fails mid-transaction', async () => {
     const parsed = makeParsed({ habits: [habit('h1')], dailyPages: [daily('2026-08-01')] })
     // habitResults rows are written after habits+dailyPages; a row with no

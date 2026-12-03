@@ -119,7 +119,7 @@ export function pickHealthLogFields(data: HealthLogFields): HealthLogFields {
 // `=== undefined`, never truthiness: 0 cups / 0 drinks are real entries.
 export function isHealthLogEmpty(data: HealthLogFields): boolean {
   return HEALTH_LOG_KEYS.every((k) =>
-    k === 'customFlags' ? (data.customFlags ?? []).every((f) => f === undefined) : data[k] === undefined,
+    k === 'customFlags' ? normalizeCustomFlags(data.customFlags).every((f) => f === null) : data[k] === undefined,
   )
 }
 

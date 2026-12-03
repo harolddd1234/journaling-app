@@ -72,7 +72,7 @@ describe('parseImportText — envelope guards', () => {
     const res = parseImportText(flat, flat.length, CURRENT)
     expect(res.sourceSchemaVersion).toBe(5)
     expect(res.counts.habits).toBe(1)
-    expect(res.data.dailyPages[0].customFlags).toEqual([true, false, undefined, undefined, undefined])
+    expect(res.data.dailyPages[0].customFlags).toEqual([true, false, null, null, null])
     expect(res.warnings.some((w) => w.includes('v5'))).toBe(true)
   })
 
@@ -200,7 +200,37 @@ describe('parseImportText — record validation & normalization', () => {
         ],
       }),
     )
-    expect(res.data.dailyPages[0].customFlags).toEqual([true, undefined, undefined, undefined, undefined])
+    expect(res.data.dailyPages[0].customFlags).toEqual([true, null, null, null, null])
+  })
+
+  it('accepts null holes and the object shape of customFlags, and drops an all-empty one', () => {
+    const res = parse(
+      envelope({
+        dailyPages: [
+          { date: '2026-08-01', highlight: '', storyEntries: [], customFlags: [null, true, null, null, false] },
+          { date: '2026-08-02', highlight: '', storyEntries: [], customFlags: { 0: true, 2: false } },
+          { date: '2026-08-03', highlight: '', storyEntries: [], customFlags: [null, null] },
+        ],
+      }),
+    )
+    expect(res.data.dailyPages[0].customFlags).toEqual([null, true, null, null, false])
+    expect(res.data.dailyPages[1].customFlags).toEqual([true, null, false, null, null])
+    expect(res.data.dailyPages[2].customFlags).toBeUndefined()
+  })
+
+  it('never carries cloud-sync fields from the file into the data', () => {
+    const sync = { owner: 'someone@example.invalid', realmId: 'someone@example.invalid', $ts: 1 }
+    const res = parse(
+      envelope({
+        dailyPages: [{ date: '2026-08-01', highlight: 'x', storyEntries: [], ...sync }],
+        habits: [{ habitId: 'h1', sortOrder: 0, name: '', category: '', attackCriteria: '', defenseCriteria: '', active: true, ...sync }],
+      }),
+    )
+    for (const row of [res.data.dailyPages[0], res.data.habits[0]]) {
+      expect(Object.keys(row)).not.toContain('owner')
+      expect(Object.keys(row)).not.toContain('realmId')
+      expect(Object.keys(row)).not.toContain('$ts')
+    }
   })
 
   it('rebuilds habitResults.id from date + habitId, ignoring the file value', () => {
@@ -359,7 +389,7 @@ describe('shape migration', () => {
     const res = parse(
       envelope({ dailyPages: [{ date: '2026-08-01', highlight: '', breakfastEaten: true, alcoholConsumed: false }] }, 4),
     )
-    expect(res.data.dailyPages[0].customFlags).toEqual([true, false, undefined, undefined, undefined])
+    expect(res.data.dailyPages[0].customFlags).toEqual([true, false, null, null, null])
   })
 })
 

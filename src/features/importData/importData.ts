@@ -1,5 +1,5 @@
 import { HABIT_LIMIT_MAX, IMPROVEMENT_METRICS_LIMIT_MAX } from '@/lib/constants'
-import { normalizeCustomFlagLabels, normalizeCustomFlags } from '@/lib/customFlags'
+import { customFlagsForStorage, normalizeCustomFlagLabels } from '@/lib/customFlags'
 import { applyCaffeineRules, HEALTH_SCALE_FIELDS, isCaffeineTimeBand, type HealthScaleKey } from '@/lib/healthLog'
 import { EXPORT_TABLE_NAMES } from '@/db/export'
 import { addDays } from '@/lib/date'
@@ -142,11 +142,6 @@ function clampLimit(v: unknown, max: number, fallback: number): number {
   return Math.min(max, Math.max(1, Math.round(v)))
 }
 
-function coerceFlagArray(v: unknown): (boolean | undefined)[] {
-  const src = Array.isArray(v) ? v : []
-  return normalizeCustomFlags(src.map((x) => (typeof x === 'boolean' ? x : undefined)))
-}
-
 // --- shape migration (source schemaVersion -> current) ------------------------
 
 // Mirrors the data transforms schema.ts runs in version(3) and version(5), so
@@ -257,7 +252,6 @@ function validateDailyPage(raw: unknown, i: number, story: StoryNormalizeStats):
   const o = reqObject(raw, `dailyPages[${i}]`)
   const date = reqNonEmptyString(o.date, `dailyPages[${i}].date`)
   if (!DATE_RE.test(date)) fail(`dailyPages[${i}].date の形式が不正です (${date})`)
-  const customFlags = coerceFlagArray(o.customFlags)
   const normalized = normalizeStoryEntries(o.storyEntries)
   story.dropped += normalized.stats.dropped
   story.demoted += normalized.stats.demoted
@@ -268,7 +262,9 @@ function validateDailyPage(raw: unknown, i: number, story: StoryNormalizeStats):
     storyEntries: normalized.entries,
     ...optScaleFields(o),
     caffeineLastTimeBand: isCaffeineTimeBand(o.caffeineLastTimeBand) ? o.caffeineLastTimeBand : undefined,
-    customFlags: customFlags.some((f) => f !== undefined) ? customFlags : undefined,
+    // Any stored shape (undefined/null holes, the object form; see
+    // lib/customFlags) becomes the null-filled array, or is omitted if empty.
+    customFlags: customFlagsForStorage(o.customFlags),
     bedTime: optTime(o.bedTime),
     wakeTime: optTime(o.wakeTime),
     activityStartMinutes: optMinutes(o.activityStartMinutes),

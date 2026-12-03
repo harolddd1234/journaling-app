@@ -30,9 +30,11 @@ export const HealthLogSection = memo(function HealthLogSection({
     onChange(applyCaffeineRules({ ...value, ...partial }))
   }
 
+  // Stored empty slots are null (v11); YesNoInput speaks undefined for
+  // "not entered", so convert at this boundary in both directions.
   function patchFlag(index: number, flagValue: boolean | undefined) {
     const next = [...value.customFlags]
-    next[index] = flagValue
+    next[index] = flagValue ?? null
     patch({ customFlags: next })
   }
 
@@ -122,8 +124,8 @@ export const HealthLogSection = memo(function HealthLogSection({
           <YesNoInput
             key={i}
             label={flag.label}
-            value={value.customFlags[i]}
-            prevValue={prevValue?.customFlags?.[i]}
+            value={value.customFlags[i] ?? undefined}
+            prevValue={prevValue?.customFlags?.[i] ?? undefined}
             onChange={(v) => patchFlag(i, v)}
           />
         ) : null,

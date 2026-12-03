@@ -51,7 +51,9 @@ export interface HealthLogFields {
   alcoholAmount?: number
   caffeineAmount?: number
   caffeineLastTimeBand?: CaffeineTimeBand
-  customFlags?: (boolean | undefined)[]
+  // Empty slots are null (v11+). Older shapes may still be in the DB or in a
+  // backup, so read through lib/customFlags normalizeCustomFlags.
+  customFlags?: (boolean | null)[]
   bedTime?: string
   wakeTime?: string
   activityStartMinutes?: number
@@ -60,7 +62,7 @@ export interface HealthLogFields {
 // The daily page's in-memory editing state: every key present (undefined =
 // not entered) and customFlags always normalized to its fixed length.
 export type HealthLog = { [K in Exclude<keyof HealthLogFields, 'customFlags'>]: HealthLogFields[K] | undefined } & {
-  customFlags: (boolean | undefined)[]
+  customFlags: (boolean | null)[]
 }
 
 // --- ストーリー日記 (2026-11-30: string[] -> StoryEntry[]) -------------------

@@ -1,4 +1,5 @@
 import { db } from './schema'
+import { stripSyncFields } from './syncFields'
 import type {
   AppSettingsRecord,
   DailyPageRecord,
@@ -58,16 +59,18 @@ export function exportTables() {
 export async function exportAllData(): Promise<ExportData> {
   // One read transaction so a write landing mid-export can't produce a file
   // whose tables disagree with each other.
+  // Rows are stripped of the cloud-sync bookkeeping fields (see syncFields).
+  const all = <T extends object>(rows: Promise<T[]>) => rows.then((r) => r.map(stripSyncFields))
   return db.transaction('r', exportTables(), async () => {
     const [habits, monthlyPages, dailyPages, habitResults, appSettings, schedulePatterns, scheduleDays] =
       await Promise.all([
-        db.habits.toArray(),
-        db.monthlyPages.toArray(),
-        db.dailyPages.toArray(),
-        db.habitResults.toArray(),
-        db.appSettings.toArray(),
-        db.schedulePatterns.toArray(),
-        db.scheduleDays.toArray(),
+        all(db.habits.toArray()),
+        all(db.monthlyPages.toArray()),
+        all(db.dailyPages.toArray()),
+        all(db.habitResults.toArray()),
+        all(db.appSettings.toArray()),
+        all(db.schedulePatterns.toArray()),
+        all(db.scheduleDays.toArray()),
       ])
     return { habits, monthlyPages, dailyPages, habitResults, appSettings, schedulePatterns, scheduleDays }
   })
