@@ -12,6 +12,7 @@ import type {
   SchedulePatternRecord,
 } from './types'
 import { HABIT_LIMIT_DEFAULT, IMPROVEMENT_METRICS_LIMIT_DEFAULT } from '@/lib/constants'
+import { fillAppSettings, fillDailyPage, fillMonthlyPage, fillScheduleDay } from './readDefaults'
 
 // Public Dexie Cloud DB URL. Unset (as in stage ② of the rollout, and in
 // tests) means no sync and no network access at all.
@@ -236,6 +237,12 @@ export class JournalDB extends Dexie {
             }
           })
       })
+    // Field-level saves (upsert) can leave a row with only some fields; fill
+    // the rest on read (see readDefaults.ts). Not a schema change: verno stays 11.
+    this.dailyPages.hook('reading', fillDailyPage)
+    this.monthlyPages.hook('reading', fillMonthlyPage)
+    this.scheduleDays.hook('reading', fillScheduleDay)
+    this.appSettings.hook('reading', fillAppSettings)
   }
 }
 

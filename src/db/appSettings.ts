@@ -13,6 +13,7 @@ import { todayStr } from '@/lib/date'
 import { DAILY_MESSAGES } from '@/lib/dailyMessages'
 import { pickDailyMessage } from '@/lib/dailyMessageSelection'
 import type { AppSettingsRecord, CustomFlagLabel } from './types'
+import { checkAutoCreatePaused } from './syncGate'
 
 const SETTINGS_ID = 'app' as const
 
@@ -32,17 +33,30 @@ function clamp(n: number, max: number): number {
 export async function getAppSettings(): Promise<AppSettingsRecord> {
   const record = await db.appSettings.get(SETTINGS_ID)
   if (record === undefined) return { ...DEFAULT_SETTINGS, updatedAt: new Date(0).toISOString() }
-  return { ...record, customFlagLabels: normalizeCustomFlagLabels(record.customFlagLabels) }
+  // Missing fields were filled by the reading hook (readDefaults.ts). The
+  // limits are clamped on read too: a field-level save from elsewhere (or an
+  // older row) never passed through this device's clamp.
+  return {
+    ...record,
+    habitTrackerLimit: clamp(record.habitTrackerLimit, HABIT_LIMIT_MAX),
+    improvementMetricsLimit: clamp(record.improvementMetricsLimit, IMPROVEMENT_METRICS_LIMIT_MAX),
+    customFlagLabels: normalizeCustomFlagLabels(record.customFlagLabels),
+  }
 }
 
+// Field-level (クラウド同期 段階③): writes only the given fields with upsert,
+// so a setting changed on another device meanwhile isn't overwritten by this
+// device's stale copy of the whole row. A missing row is created holding just
+// these fields; the rest read as defaults.
 export async function updateAppSettings(
   patch: Partial<Omit<AppSettingsRecord, 'id' | 'updatedAt' | 'customFlagLabels'>>,
 ): Promise<void> {
-  const current = await getAppSettings()
-  const next: AppSettingsRecord = { ...current, ...patch, updatedAt: new Date().toISOString() }
-  next.habitTrackerLimit = clamp(next.habitTrackerLimit, HABIT_LIMIT_MAX)
-  next.improvementMetricsLimit = clamp(next.improvementMetricsLimit, IMPROVEMENT_METRICS_LIMIT_MAX)
-  await db.appSettings.put(next)
+  const changes: Partial<AppSettingsRecord> = { ...patch, updatedAt: new Date().toISOString() }
+  if (patch.habitTrackerLimit !== undefined) changes.habitTrackerLimit = clamp(patch.habitTrackerLimit, HABIT_LIMIT_MAX)
+  if (patch.improvementMetricsLimit !== undefined) {
+    changes.improvementMetricsLimit = clamp(patch.improvementMetricsLimit, IMPROVEMENT_METRICS_LIMIT_MAX)
+  }
+  await db.appSettings.upsert(SETTINGS_ID, changes)
 }
 
 // True when the weekly export reminder hasn't been shown yet this ISO week
@@ -70,6 +84,8 @@ export async function markWeeklyExportPromptShown(): Promise<void> {
 // ensureHabitsSeededと同じ「呼び出し側は毎回呼んでよく、内部で不要な書き込みを
 // スキップする」設計)。
 export async function ensureDailyMessageForToday(): Promise<void> {
+  // Not before this device has received the cloud's settings (spec 段階③).
+  if (await checkAutoCreatePaused()) return
   const settings = await getAppSettings()
   const today = todayStr()
   if (settings.lastDailyMessageDate === today) return
@@ -87,7 +103,9 @@ export async function setCustomFlagFlags(
   const current = await getAppSettings()
   const labels = [...current.customFlagLabels]
   labels[slotIndex] = { ...labels[slotIndex], ...patch }
-  await db.appSettings.put({ ...current, customFlagLabels: labels, updatedAt: new Date().toISOString() })
+  // The whole array as one field: an index key path ("customFlagLabels.2")
+  // risks the array arriving as an object elsewhere, as customFlags once did.
+  await db.appSettings.upsert(SETTINGS_ID, { customFlagLabels: labels, updatedAt: new Date().toISOString() })
 }
 
 // How many daily records currently hold a value for this slot. Used to decide
@@ -109,19 +127,22 @@ export async function renameCustomFlag(slotIndex: number, label: string, clearDa
     const wasEmpty = labels[slotIndex].label.trim() === ''
     const nextVisible = trimmed === '' ? false : wasEmpty ? true : labels[slotIndex].visible
     labels[slotIndex] = { ...labels[slotIndex], label: trimmed, visible: nextVisible }
-    await db.appSettings.put({ ...current, customFlagLabels: labels, updatedAt: new Date().toISOString() })
+    await db.appSettings.upsert(SETTINGS_ID, { customFlagLabels: labels, updatedAt: new Date().toISOString() })
 
     if (clearData) {
-      await db.dailyPages.toCollection().modify((record) => {
-        if (record.customFlags === undefined) return
-        // Normalized (any old shape -> null-filled array) and dropped when no
-        // value is left, the same storage form saveDailyPage writes.
+      // bulkUpdate of just customFlags, not modify(fn): a function-modify is
+      // recorded for sync as a whole-row write, which would overwrite edits
+      // another device made to those days meanwhile.
+      const rows = await db.dailyPages.filter((r) => r.customFlags !== undefined).toArray()
+      const updates = rows.map((record) => {
+        // Normalized (any old shape -> null-filled array) and dropped
+        // (undefined = field removed) when no value is left, the same storage
+        // form saveDailyPage writes.
         const flags = normalizeCustomFlags(record.customFlags)
         flags[slotIndex] = null
-        const stored = customFlagsForStorage(flags)
-        if (stored) record.customFlags = stored
-        else delete record.customFlags
+        return { key: record.date, changes: { customFlags: customFlagsForStorage(flags) } }
       })
+      if (updates.length) await db.dailyPages.bulkUpdate(updates)
     }
   })
 }

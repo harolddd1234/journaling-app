@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { ensureHabitsSeeded } from '@/db/habits'
 import { getAppSettings, shouldPromptWeeklyExport } from '@/db/appSettings'
 import { getDailyPage } from '@/db/dailyPages'
+import { useAutoCreatePaused } from '@/db/syncGate'
 import { currentMonthId, todayStr } from '@/lib/date'
 import { SoftReminderBanner } from '@/components/SoftReminderBanner'
 import { ExportReminderModal } from '@/components/ExportReminderModal'
@@ -59,10 +60,13 @@ function App() {
   // Seeding is centralized here (rather than also in HabitSettingsForm) so a
   // navigation to that screen before this effect resolves can't seed slots
   // with a stale default limit and then immediately re-seed with the real one.
+  // Paused right after login until this device has the cloud's habits (spec
+  // 段階③), then runs once the gate opens.
+  const autoCreatePaused = useAutoCreatePaused()
   useEffect(() => {
-    if (appSettings === undefined) return
+    if (appSettings === undefined || autoCreatePaused) return
     void ensureHabitsSeeded(appSettings.habitTrackerLimit)
-  }, [appSettings])
+  }, [appSettings, autoCreatePaused])
 
   // First launch only: if today has no highlight yet, open straight into
   // writing it instead of landing on the monthly overview.
@@ -89,7 +93,12 @@ function App() {
           showModal()中は背後がinertでviewは変わらないが、仮に表示中にviewが
           外れた場合もclose()→onCloseで表示済み扱いになる点に注意。 */}
       <ExportReminderModal
-        open={view === 'monthly' && appSettings !== undefined && shouldPromptWeeklyExport(appSettings)}
+        open={
+          view === 'monthly' &&
+          appSettings !== undefined &&
+          !autoCreatePaused &&
+          shouldPromptWeeklyExport(appSettings)
+        }
       />
 
       <SoftReminderBanner

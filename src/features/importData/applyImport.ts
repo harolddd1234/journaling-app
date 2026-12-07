@@ -69,10 +69,12 @@ async function putSchedulePatterns(imported: SchedulePatternRecord[], today: str
   const importedIds = new Set(imported.map((p) => p.id))
   const claimed = new Set(imported.flatMap((p) => p.weekdays))
   const local = await db.schedulePatterns.toArray()
+  const nowIso = new Date().toISOString()
   const trimmed = local
     .filter((p) => !importedIds.has(p.id) && p.weekdays.some((w) => claimed.has(w)))
-    .map((p) => ({ ...p, weekdays: p.weekdays.filter((w) => !claimed.has(w)) }))
-  if (trimmed.length) await db.schedulePatterns.bulkPut(trimmed)
+    .map((p) => ({ key: p.id, changes: { weekdays: p.weekdays.filter((w) => !claimed.has(w)), updatedAt: nowIso } }))
+  // Only the weekdays of local patterns change: written field-level (段階③).
+  if (trimmed.length) await db.schedulePatterns.bulkUpdate(trimmed)
   await db.schedulePatterns.bulkPut(imported)
 }
 

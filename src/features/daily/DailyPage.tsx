@@ -1,11 +1,19 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
+import { db } from '@/db/schema'
 import { getDailyPage, saveDailyPage } from '@/db/dailyPages'
 import { getAppSettings } from '@/db/appSettings'
 import { getMonthlyPage } from '@/db/monthlyPages'
 import { addDays, toMonthId } from '@/lib/date'
 import { normalizeCustomFlagLabels } from '@/lib/customFlags'
 import { initialHealthLog } from '@/lib/healthLog'
+import {
+  decideRemote,
+  pendingDiff,
+  toDailyContent,
+  type DailyContent,
+  type DailyContentKey,
+} from '@/lib/dailyPageDiff'
 import {
   applyDraft,
   draftMatchesEntry,
@@ -26,6 +34,14 @@ const EMPTY_HEALTH_LOG: HealthLog = initialHealthLog(undefined, undefined)
 // 旧600ms。IMEの変換確定への干渉と保存負荷を下げるため延長した。伸ばした
 // ぶんの取りこぼしは、下の pagehide / visibilitychange=hidden での flush で補う。
 const AUTOSAVE_DELAY_MS = 1500
+// 他の端末の変更を受け取ったときの表示 (クラウド同期 段階③, spec 更新履歴
+// 2026-12-02「段階③の決定」). The banner only appears once editing has lasted
+// this long, so a change landing during a 1.5s autosave wait doesn't flash it.
+const REMOTE_BANNER_DELAY_MS = 2000
+// Leaving a field re-checks after this delay, so moving from one field to the
+// next isn't taken for "editing ended" (and the tapped field isn't replaced).
+const FOCUS_SETTLE_MS = 300
+const SYNCED_NOTE_MS = 3000
 
 interface DailyPageProps {
   date: string
@@ -34,11 +50,30 @@ interface DailyPageProps {
   onOpenSchedule: () => void
 }
 
-interface PendingSave {
+interface PageState {
   date: string
   highlight: string
   storyEntries: StoryEntry[]
   healthLog: HealthLog
+}
+
+interface PendingSave extends PageState {
+  /** What the page last knew the DB held: only fields differing from it are written. */
+  base: DailyContent
+  /** Carried-over bed/wake time not touched: written only if the DB has none. */
+  prefilled: DailyContentKey[]
+}
+
+type SaveStatus = 'idle' | 'pending' | 'saved' | 'synced'
+
+function contentOf(s: Omit<PageState, 'date'>): DailyContent {
+  return toDailyContent({ ...s.healthLog, highlight: s.highlight, storyEntries: s.storyEntries })
+}
+
+function isTextField(el: EventTarget | null): boolean {
+  if (el instanceof HTMLTextAreaElement) return true
+  if (!(el instanceof HTMLInputElement)) return false
+  return !['button', 'checkbox', 'radio', 'submit', 'reset', 'range', 'color', 'file'].includes(el.type)
 }
 
 /**
@@ -75,7 +110,8 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly, onOpenSchedule }:
   const [storyOpen, setStoryOpen] = useState(false)
   const [healthLogOpen, setHealthLogOpen] = useState(false)
   const [habitTrackerOpen, setHabitTrackerOpen] = useState(false)
-  const [saveStatus, setSaveStatus] = useState<'idle' | 'pending' | 'saved'>('idle')
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle')
+  const [remoteBanner, setRemoteBanner] = useState(false)
   const appSettings = useLiveQuery(() => getAppSettings(), [])
   const monthId = toMonthId(date)
   const monthlyPage = useLiveQuery(() => getMonthlyPage(monthId), [monthId])
@@ -87,10 +123,12 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly, onOpenSchedule }:
     () => appSettings?.customFlagLabels ?? normalizeCustomFlagLabels(undefined),
     [appSettings],
   )
+  // The day's row as the DB holds it now. Changes from another device (or
+  // another tab) arrive here; our own saves come back too and are ignored by
+  // comparing with baseRef. The date travels with the result: right after a
+  // date change the hook still returns the previous date's row for a moment.
+  const watched = useLiveQuery(async () => ({ date, row: (await db.dailyPages.get(date)) ?? null }), [date])
 
-  // Skips the autosave effect's very first run right after a fetch populates
-  // state, so loading a day's existing content doesn't immediately re-save it.
-  const skipNextSaveRef = useRef(true)
   const pendingSaveRef = useRef<PendingSave | null>(null)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   // True between compositionstart and compositionend of any text field in this
@@ -104,8 +142,26 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly, onOpenSchedule }:
   // from effects, and only once that date's fetch has landed, so a leave
   // handler can never pair one date with another date's entries.
   const draftRef = useRef<StoryDraft | null>(null)
-  const committedRef = useRef<PendingSave | null>(null)
+  const committedRef = useRef<PageState | null>(null)
   const loadedDateRef = useRef<string | null>(null)
+  // What this page last knew the DB held for loadedDateRef (storage form):
+  // set on (re)load and moved forward when a save is sent. Saves write only
+  // the fields differing from it, and a DB row equal to it is our own echo.
+  const baseRef = useRef<DailyContent | null>(null)
+  // Bed/wake time carried over from the previous day and still untouched
+  // (value as prefilled). They don't make the page "unsaved" on their own.
+  const prefilledRef = useRef<Map<DailyContentKey, unknown>>(new Map())
+  const inFlightRef = useRef(0)
+  const focusInFieldRef = useRef(false)
+  const remoteChangedRef = useRef(false)
+  const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const syncedNoteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const buildPending = useCallback((s: PageState): PendingSave | null => {
+    const base = baseRef.current
+    if (base === null || loadedDateRef.current !== s.date) return null
+    return { ...s, base, prefilled: [...prefilledRef.current.keys()] }
+  }, [])
 
   // useCallback (refs and state setters only): StorySection is memoized to
   // avoid re-rendering its textareas mid IME composition, so the callbacks
@@ -138,39 +194,42 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly, onOpenSchedule }:
    * Not committable: the localStorage backup (kept on every change) stays, so
    * the draft reopens next time this day is shown.
    */
-  const commitDraftOnLeave = useCallback((kind: 'stay' | 'close' | 'leave') => {
-    const d = draftRef.current
-    if (d === null) return
-    const base = committedRef.current
-    if (!isDraftCommittable(d) || base === null || base.date !== d.date) {
-      if (kind !== 'stay') {
-        draftRef.current = null
-        setDraft(null)
-        setDraftRestored(false)
+  const commitDraftOnLeave = useCallback(
+    (kind: 'stay' | 'close' | 'leave') => {
+      const d = draftRef.current
+      if (d === null) return
+      const committed = committedRef.current
+      if (!isDraftCommittable(d) || committed === null || committed.date !== d.date) {
+        if (kind !== 'stay') {
+          draftRef.current = null
+          setDraft(null)
+          setDraftRestored(false)
+        }
+        return
       }
-      return
-    }
-    const next = applyDraft(base.storyEntries, d, new Date())
-    if (next !== base.storyEntries) {
-      // Start from the newest pending save of this date if there is one: it
-      // is the same state, but keeps an unsaved highlight/health edit intact.
-      const pending = pendingSaveRef.current
-      const from = pending !== null && pending.date === d.date ? pending : base
-      pendingSaveRef.current = { ...from, storyEntries: next }
-      committedRef.current = { ...base, storyEntries: next }
-    }
-    if (kind === 'leave') {
-      clearStoredDraft(d.date)
-      draftRef.current = null
-      return
-    }
-    setStoryEntries(next)
-    if (kind === 'close') {
-      closeDraft()
-    } else {
-      updateDraft({ ...d, mode: 'edit' })
-    }
-  }, [closeDraft, updateDraft])
+      const next = applyDraft(committed.storyEntries, d, new Date())
+      if (next !== committed.storyEntries) {
+        // Start from the newest pending save of this date if there is one: it
+        // is the same state, but keeps an unsaved highlight/health edit intact.
+        const pending = pendingSaveRef.current
+        const from = pending !== null && pending.date === d.date ? pending : buildPending(committed)
+        if (from !== null) pendingSaveRef.current = { ...from, storyEntries: next }
+        committedRef.current = { ...committed, storyEntries: next }
+      }
+      if (kind === 'leave') {
+        clearStoredDraft(d.date)
+        draftRef.current = null
+        return
+      }
+      setStoryEntries(next)
+      if (kind === 'close') {
+        closeDraft()
+      } else {
+        updateDraft({ ...d, mode: 'edit' })
+      }
+    },
+    [buildPending, closeDraft, updateDraft],
+  )
 
   function scheduleSave() {
     if (timerRef.current !== null) clearTimeout(timerRef.current)
@@ -185,39 +244,147 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly, onOpenSchedule }:
     const pending = pendingSaveRef.current
     if (pending === null) return
     pendingSaveRef.current = null
-    void saveDailyPage(pending.date, {
-      ...pending.healthLog,
-      highlight: pending.highlight,
-      storyEntries: pending.storyEntries,
-    }).then(() => setSaveStatus('saved'))
+    // Move the base forward before the write lands, so the write's own echo
+    // (watched below) reads as "same as base" rather than a remote change.
+    if (loadedDateRef.current === pending.date) {
+      baseRef.current = contentOf(pending)
+      prefilledRef.current = new Map()
+    }
+    inFlightRef.current++
+    void saveDailyPage(
+      pending.date,
+      { ...pending.healthLog, highlight: pending.highlight, storyEntries: pending.storyEntries },
+      { base: pending.base, prefilled: pending.prefilled },
+    )
+      .then(() => setSaveStatus('saved'))
+      .finally(() => {
+        inFlightRef.current--
+        resolveRemoteIfIdle()
+      })
   }
 
-  // A one-shot fetch per date, not a live subscription: this page is the only
-  // writer of its own row, so there is nothing external to react to. Reacting
-  // to our own save (as useLiveQuery would) only reset local state back to a
-  // value it already held, for no benefit and at the cost of a flash-of-empty
-  // render before the fetch resolves.
+  // --- 他の端末の変更 ---------------------------------------------------------
+
+  /** Editing = anything a reload would disturb. `ignoreFocus` for the app returning to the front. */
+  function isEditing(ignoreFocus = false): boolean {
+    return (
+      pendingSaveRef.current !== null ||
+      timerRef.current !== null ||
+      inFlightRef.current > 0 ||
+      draftRef.current !== null ||
+      isComposingRef.current ||
+      (!ignoreFocus && focusInFieldRef.current)
+    )
+  }
+
+  function clearRemoteState() {
+    remoteChangedRef.current = false
+    if (bannerTimerRef.current !== null) {
+      clearTimeout(bannerTimerRef.current)
+      bannerTimerRef.current = null
+    }
+    setRemoteBanner(false)
+  }
+
+  /** Sets the page (and its base) from DB rows. Used for the first load and every reload. */
+  function applyLoaded(forDate: string, existing: DailyPageRecord | undefined, prev: DailyPageRecord | undefined) {
+    const entries = existing?.storyEntries ?? []
+    const log = initialHealthLog(existing, prev)
+    baseRef.current = toDailyContent(existing)
+    const prefilled = new Map<DailyContentKey, unknown>()
+    for (const k of ['bedTime', 'wakeTime'] as const) {
+      if (existing?.[k] === undefined && log[k] !== undefined) prefilled.set(k, log[k])
+    }
+    prefilledRef.current = prefilled
+    loadedDateRef.current = forDate
+    committedRef.current = { date: forDate, highlight: existing?.highlight ?? '', storyEntries: entries, healthLog: log }
+    setHighlight(existing?.highlight ?? '')
+    setStoryEntries(entries)
+    setHealthLog(log)
+    setPrevHealthLog(prev)
+  }
+
+  function reloadFromDb(ignoreFocus = false) {
+    const d = loadedDateRef.current
+    if (d === null) return
+    void Promise.all([getDailyPage(d), getDailyPage(addDays(d, -1))]).then(([existing, prev]) => {
+      if (loadedDateRef.current !== d) return
+      // Editing may have started while reading: wait for it to end instead.
+      if (isEditing(ignoreFocus)) {
+        markRemoteChanged()
+        return
+      }
+      clearRemoteState()
+      applyLoaded(d, existing, prev)
+      setSaveStatus('synced')
+      if (syncedNoteTimerRef.current !== null) clearTimeout(syncedNoteTimerRef.current)
+      syncedNoteTimerRef.current = setTimeout(() => {
+        syncedNoteTimerRef.current = null
+        setSaveStatus((s) => (s === 'synced' ? 'idle' : s))
+      }, SYNCED_NOTE_MS)
+    })
+  }
+
+  function markRemoteChanged() {
+    remoteChangedRef.current = true
+    if (bannerTimerRef.current !== null) return
+    bannerTimerRef.current = setTimeout(() => {
+      bannerTimerRef.current = null
+      if (remoteChangedRef.current && isEditing()) setRemoteBanner(true)
+    }, REMOTE_BANNER_DELAY_MS)
+  }
+
+  /**
+   * Called whenever some part of "editing" may have ended. With a remote
+   * change waiting: once only the autosave wait is left, save right away;
+   * once nothing is left, reload.
+   */
+  function resolveRemoteIfIdle() {
+    if (!remoteChangedRef.current) return
+    const onlySaveLeft =
+      draftRef.current === null && !isComposingRef.current && !focusInFieldRef.current && inFlightRef.current === 0
+    if (onlySaveLeft && pendingSaveRef.current !== null) {
+      flush()
+      return
+    }
+    if (!isEditing()) reloadFromDb()
+  }
+
+  useEffect(() => {
+    if (!watched || !loaded || watched.date !== loadedDateRef.current) return
+    const base = baseRef.current
+    if (base === null) return
+    const action = decideRemote(base, toDailyContent(watched.row), isEditing())
+    if (action === 'reload') reloadFromDb()
+    else if (action === 'defer') markRemoteChanged()
+    // Reads refs only; reacting to `watched` is the point.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [watched, loaded])
+
+  // The form closing can end "editing".
+  useEffect(() => {
+    if (draft === null) resolveRemoteIfIdle()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft])
+
+  // A one-shot fetch per date; later changes to the row come through
+  // `watched` above (another device or tab), not by re-fetching here.
   useEffect(() => {
     let cancelled = false
     setLoaded(false)
     setSaveStatus('idle')
-    skipNextSaveRef.current = true
     loadedDateRef.current = null
     committedRef.current = null
+    baseRef.current = null
+    prefilledRef.current = new Map()
     draftRef.current = null
     setDraft(null)
     setDraftRestored(false)
+    clearRemoteState()
     void Promise.all([getDailyPage(date), getDailyPage(addDays(date, -1))]).then(([existing, prev]) => {
       if (cancelled) return
-      const entries = existing?.storyEntries ?? []
-      const healthLog = initialHealthLog(existing, prev)
-      setHighlight(existing?.highlight ?? '')
-      setStoryEntries(entries)
-      setHealthLog(healthLog)
-      setPrevHealthLog(prev)
-      loadedDateRef.current = date
-      committedRef.current = { date, highlight: existing?.highlight ?? '', storyEntries: entries, healthLog }
-      const restored = restorableDraft(date, entries)
+      applyLoaded(date, existing, prev)
+      const restored = restorableDraft(date, existing?.storyEntries ?? [])
       if (restored) {
         draftRef.current = restored
         setDraft(restored)
@@ -234,6 +401,7 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly, onOpenSchedule }:
       flush()
     }
     // commitDraftOnLeave is stable (useCallback over refs/setters only).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [date, commitDraftOnLeave])
 
   // Keep committedRef on the current state of the loaded date (see above).
@@ -242,13 +410,28 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly, onOpenSchedule }:
     committedRef.current = { date, highlight, storyEntries, healthLog }
   }, [date, highlight, storyEntries, healthLog, loaded])
 
+  // Autosave: queue a save only when the page differs from what the DB held
+  // (the base). Loading or reloading sets state equal to the base, so it
+  // never re-saves by itself; carried-over times count once touched.
   useEffect(() => {
-    if (!loaded) return
-    if (skipNextSaveRef.current) {
-      skipNextSaveRef.current = false
+    if (!loaded || loadedDateRef.current !== date || baseRef.current === null) return
+    for (const [k, v] of prefilledRef.current) {
+      if (healthLog[k as keyof HealthLog] !== v) prefilledRef.current.delete(k)
+    }
+    const state: PageState = { date, highlight, storyEntries, healthLog }
+    const diff = pendingDiff(baseRef.current, contentOf(state), new Set(prefilledRef.current.keys()))
+    if (Object.keys(diff).length === 0) {
+      // Back to what's saved (e.g. typed then deleted): nothing to write.
+      pendingSaveRef.current = null
+      if (timerRef.current !== null) {
+        clearTimeout(timerRef.current)
+        timerRef.current = null
+      }
+      setSaveStatus((s) => (s === 'pending' ? 'idle' : s))
+      resolveRemoteIfIdle()
       return
     }
-    pendingSaveRef.current = { date, highlight, storyEntries, healthLog }
+    pendingSaveRef.current = buildPending(state)
     // Immediate, regardless of the debounce: the user should see "保存中…" the
     // moment they type. Re-setting the same value is a no-op re-render.
     setSaveStatus('pending')
@@ -257,10 +440,14 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly, onOpenSchedule }:
     // arms the timer then; endComposition() below is the fallback if it isn't.
     if (isComposingRef.current) return
     scheduleSave()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [date, highlight, storyEntries, healthLog, loaded])
 
   // Debounce delay is long enough that closing the tab, an OS tab discard, or
   // the PWA autoUpdate reload could drop the last edit. flush() on the way out.
+  // Coming back to the front reloads a page another device changed meanwhile,
+  // even with the cursor still in a field (the hide already saved, so only the
+  // cursor would hold it back, and typing on would build on the stale page).
   useEffect(() => {
     // Both count as 'stay': the page can come back (app switch, notification
     // centre, bfcache), so the form stays open as an edit of what was saved.
@@ -269,9 +456,12 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly, onOpenSchedule }:
       flush()
     }
     function handleVisibility() {
-      if (document.visibilityState !== 'hidden') return
-      commitDraftOnLeave('stay')
-      flush()
+      if (document.visibilityState === 'hidden') {
+        commitDraftOnLeave('stay')
+        flush()
+        return
+      }
+      if (remoteChangedRef.current && !isEditing(true)) reloadFromDb(true)
     }
     window.addEventListener('pagehide', handlePageHide)
     document.addEventListener('visibilitychange', handleVisibility)
@@ -279,7 +469,17 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly, onOpenSchedule }:
       window.removeEventListener('pagehide', handlePageHide)
       document.removeEventListener('visibilitychange', handleVisibility)
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [commitDraftOnLeave])
+
+  // Timers die with the page.
+  useEffect(
+    () => () => {
+      if (bannerTimerRef.current !== null) clearTimeout(bannerTimerRef.current)
+      if (syncedNoteTimerRef.current !== null) clearTimeout(syncedNoteTimerRef.current)
+    },
+    [],
+  )
 
   function handleCompositionStart() {
     isComposingRef.current = true
@@ -292,6 +492,24 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly, onOpenSchedule }:
     if (!isComposingRef.current) return
     isComposingRef.current = false
     if (pendingSaveRef.current !== null) scheduleSave()
+  }
+
+  function handleFocus(e: FocusEvent) {
+    if (isTextField(e.target)) focusInFieldRef.current = true
+  }
+
+  function handleBlur(e: FocusEvent) {
+    endComposition()
+    // Moving straight into another text field of this page: still editing.
+    if (isTextField(e.relatedTarget) && e.currentTarget.contains(e.relatedTarget as Node)) return
+    focusInFieldRef.current = false
+    setTimeout(() => {
+      if (isTextField(document.activeElement)) {
+        focusInFieldRef.current = true
+        return
+      }
+      resolveRemoteIfIdle()
+    }, FOCUS_SETTLE_MS)
   }
 
   function toggleStory() {
@@ -327,8 +545,19 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly, onOpenSchedule }:
       className="space-y-6 p-4"
       onCompositionStart={handleCompositionStart}
       onCompositionEnd={endComposition}
-      onBlur={endComposition}
+      onFocus={handleFocus}
+      onBlur={handleBlur}
     >
+      {remoteBanner && (
+        // Overlaid, not inserted: pushing the page down would move the field
+        // being typed in.
+        <div className="fixed inset-x-0 top-0 z-40 mx-auto max-w-md" aria-live="polite">
+          <p className="bg-amber-50 px-4 py-2 text-sm text-amber-900 shadow-sm dark:bg-amber-950 dark:text-amber-100">
+            他の端末で更新がありました。入力欄から離れると最新の内容に切り替わります
+          </p>
+        </div>
+      )}
+
       <header className="flex items-center justify-between">
         <button type="button" onClick={() => onChangeDate(addDays(date, -1))} aria-label="前の日">
           ←
@@ -413,7 +642,13 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly, onOpenSchedule }:
       </div>
 
       <p aria-live="polite" className="text-center text-xs text-neutral-400">
-        {saveStatus === 'pending' ? '保存中…' : saveStatus === 'saved' ? '保存済み' : ' '}
+        {saveStatus === 'pending'
+          ? '保存中…'
+          : saveStatus === 'saved'
+            ? '保存済み'
+            : saveStatus === 'synced'
+              ? '他の端末の更新を反映しました'
+              : ' '}
       </p>
     </div>
   )

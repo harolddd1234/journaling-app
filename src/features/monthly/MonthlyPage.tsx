@@ -3,7 +3,8 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { getHabits } from '@/db/habits'
 import { getHabitResultsForMonth } from '@/db/habitResults'
 import { ensureDailyMessageForToday, getAppSettings } from '@/db/appSettings'
-import { ensureMonthlyPage, getMonthlyPage } from '@/db/monthlyPages'
+import { getMonthlyPage } from '@/db/monthlyPages'
+import { useAutoCreatePaused } from '@/db/syncGate'
 import { addMonths, todayStr } from '@/lib/date'
 import { HABIT_LIMIT_DEFAULT, IMPROVEMENT_METRICS_LIMIT_DEFAULT } from '@/lib/constants'
 import { DAILY_MESSAGES } from '@/lib/dailyMessages'
@@ -36,17 +37,16 @@ export function MonthlyPage({
   onOpenDailyDate,
   onOpenGoalDetail,
 }: MonthlyPageProps) {
-  useEffect(() => {
-    void ensureMonthlyPage(monthId)
-  }, [monthId])
-
   // 月次ページを開くたび(=マウントのたび)に今日ぶんが確定済みかを確認する。
   // 内部でlastDailyMessageDateが今日と一致すれば何もしないため、日付が変わ
   // っていない限り無駄な書き込みは発生しない。基準日は常に実際の今日(システ
   // ム日付)固定で、表示中のmonthIdには依存しない(2026-09-15ユーザー確認)。
+  // ログイン直後の最初の同期が終わるまでは止め、終わったら選ぶ(段階③)。
+  const autoCreatePaused = useAutoCreatePaused()
   useEffect(() => {
+    if (autoCreatePaused) return
     void ensureDailyMessageForToday()
-  }, [])
+  }, [autoCreatePaused])
 
   const monthlyPage = useLiveQuery(() => getMonthlyPage(monthId), [monthId])
   const habits = useLiveQuery(() => getHabits(), [])
