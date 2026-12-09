@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { commitPatternChanges, getSchedulePatterns } from '@/db/schedule'
+import { patternEditBlockReason, useCloudStatus } from '@/db/cloudStatus'
 import type { SchedulePatternRecord } from '@/db/types'
 import { scheduleToday, WEEKDAY_LABELS } from '@/lib/schedule'
 
@@ -37,6 +38,8 @@ export function PatternListPage({ onBack, onOpenPattern }: PatternListPageProps)
   const [draft, setDraft] = useState<DraftRow[] | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Logged in, editing waits until this device is in sync (段階④).
+  const editBlocked = patternEditBlockReason(useCloudStatus())
 
   if (patterns === undefined) {
     return <p className="p-4 text-sm text-neutral-500">読み込み中...</p>
@@ -132,11 +135,18 @@ export function PatternListPage({ onBack, onOpenPattern }: PatternListPageProps)
             戻る
           </button>
           <h1 className="text-base font-medium">パターン</h1>
-          <button type="button" onClick={() => startEdit(false)} className="-m-2 p-2 text-sm underline">
+          <button
+            type="button"
+            onClick={() => startEdit(false)}
+            disabled={editBlocked !== null}
+            className="-m-2 p-2 text-sm underline disabled:opacity-30"
+          >
             編集
           </button>
         </header>
       )}
+
+      {!editing && editBlocked !== null && <p className="text-xs text-neutral-500">{editBlocked}</p>}
 
       {error && <p className="text-xs text-red-600">{error}</p>}
 
@@ -163,7 +173,12 @@ export function PatternListPage({ onBack, onOpenPattern }: PatternListPageProps)
               ))}
             </ul>
           )}
-          <button type="button" onClick={() => startEdit(true)} className="text-sm underline">
+          <button
+            type="button"
+            onClick={() => startEdit(true)}
+            disabled={editBlocked !== null}
+            className="text-sm underline disabled:opacity-30"
+          >
             ＋ パターンを追加
           </button>
         </>

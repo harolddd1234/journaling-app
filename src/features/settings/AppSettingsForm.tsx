@@ -19,6 +19,7 @@ import {
 import { normalizeCustomFlagLabels } from '@/lib/customFlags'
 import { formatHours, parseTimeToMinutes, sleepDurationMinutes } from '@/lib/sleep'
 import type { CustomFlagLabel } from '@/db/types'
+import { SyncSection } from './SyncSection'
 
 interface AppSettingsFormProps {
   onBack: () => void
@@ -154,6 +155,8 @@ export function AppSettingsForm({ onBack, onOpenImport }: AppSettingsFormProps) 
           月次サマリーの表示範囲は20:00〜翌10:00です。範囲外の時刻を設定すると、閾値の目印は表示されません
         </p>
       </section>
+
+      <SyncSection />
 
       <section className="space-y-2">
         <h2 className="text-sm font-semibold text-neutral-700 dark:text-neutral-300">データ管理</h2>

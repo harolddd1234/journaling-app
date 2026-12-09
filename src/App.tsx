@@ -4,6 +4,8 @@ import { ensureHabitsSeeded } from '@/db/habits'
 import { getAppSettings, shouldPromptWeeklyExport } from '@/db/appSettings'
 import { getDailyPage } from '@/db/dailyPages'
 import { useAutoCreatePaused } from '@/db/syncGate'
+import { useJoiningCleanup } from '@/db/cloudStatus'
+import { SyncStoppedBanner } from '@/components/SyncStoppedBanner'
 import { currentMonthId, todayStr } from '@/lib/date'
 import { SoftReminderBanner } from '@/components/SoftReminderBanner'
 import { ExportReminderModal } from '@/components/ExportReminderModal'
@@ -63,6 +65,8 @@ function App() {
   // Paused right after login until this device has the cloud's habits (spec
   // 段階③), then runs once the gate opens.
   const autoCreatePaused = useAutoCreatePaused()
+  // Removes the 「捨てて合わせる」 joining mark once it has done its job (段階④).
+  useJoiningCleanup()
   useEffect(() => {
     if (appSettings === undefined || autoCreatePaused) return
     void ensureHabitsSeeded(appSettings.habitTrackerLimit)
@@ -100,6 +104,10 @@ function App() {
           shouldPromptWeeklyExport(appSettings)
         }
       />
+
+      {/* 同期が止まったときの帯 (段階④)。［ログインし直す］は段階④bで
+          ログイン画面ができるまで、同期欄のある設定画面へ移るだけ。 */}
+      <SyncStoppedBanner onRelogin={() => setView('appSettings')} />
 
       <SoftReminderBanner
         onOpenDaily={() => {

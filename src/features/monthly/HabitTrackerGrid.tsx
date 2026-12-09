@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { daysInMonth } from '@/lib/date'
+import { HABITS_EMPTY_NOTE, HABITS_RECEIVING_NOTE } from '@/lib/habitNotes'
+import { useAutoCreatePaused } from '@/db/syncGate'
 import type { HabitRecord, HabitResultRecord, HabitResultStatus } from '@/db/types'
 
 const NAME_MAX_LENGTH = 4
@@ -37,6 +39,7 @@ export function HabitTrackerGrid({
   onOpenDailyDate,
 }: HabitTrackerGridProps) {
   const [open, setOpen] = useState(true)
+  const paused = useAutoCreatePaused()
   const activeHabits = habits.filter((h) => h.active && h.sortOrder < habitLimit)
   const dates = daysInMonth(monthId)
 
@@ -72,11 +75,7 @@ export function HabitTrackerGrid({
     return (
       <div className="space-y-1">
         {header}
-        {open && (
-          <p className="text-sm text-neutral-500">
-            習慣が設定されていません。設定画面から習慣を登録してください。
-          </p>
-        )}
+        {open && <p className="text-sm text-neutral-500">{paused ? HABITS_RECEIVING_NOTE : HABITS_EMPTY_NOTE}</p>}
       </div>
     )
   }

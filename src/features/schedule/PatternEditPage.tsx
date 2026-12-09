@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { commitPatternChanges } from '@/db/schedule'
+import { patternEditBlockReason, useCloudStatus } from '@/db/cloudStatus'
 import { db } from '@/db/schema'
 import type { ActualItem, ScheduleItem } from '@/db/types'
 import { endFor, scheduleToday, WEEKDAY_LABELS } from '@/lib/schedule'
@@ -30,6 +31,8 @@ export function PatternEditPage({ patternId, onBack }: PatternEditPageProps) {
   const [sheet, setSheet] = useState<SheetTarget | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Logged in, editing waits until this device is in sync (段階④).
+  const editBlocked = patternEditBlockReason(useCloudStatus())
 
   if (pattern === undefined) {
     return <p className="p-4 text-sm text-neutral-500">読み込み中...</p>
@@ -116,12 +119,14 @@ export function PatternEditPage({ patternId, onBack }: PatternEditPageProps) {
                 setDraft(pattern.items)
                 setDirty(false)
               }}
-              className="-m-2 p-2 text-sm underline"
+              disabled={editBlocked !== null}
+              className="-m-2 p-2 text-sm underline disabled:opacity-30"
             >
               編集
             </button>
           </header>
         )}
+        {!editing && editBlocked !== null && <p className="text-xs text-neutral-500">{editBlocked}</p>}
         {confirmDiscard && (
           <div className="flex items-center justify-between gap-2 py-1 text-sm">
             <span>変更を破棄しますか？</span>

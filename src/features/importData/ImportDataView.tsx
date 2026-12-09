@@ -1,6 +1,7 @@
 import { useMemo, useState, type ChangeEvent, type ReactNode } from 'react'
 import { db } from '@/db/schema'
 import { EXPORT_TABLE_NAMES } from '@/db/export'
+import { useCloudStatus } from '@/db/cloudStatus'
 import type { ExportTableName } from '@/db/export'
 import {
   availableDateBounds,
@@ -56,6 +57,7 @@ export function ImportDataView({ onBack }: ImportDataViewProps) {
   const [diff, setDiff] = useState<ImportDiff | null>(null)
   const [makeBackup, setMakeBackup] = useState(true)
   const [applied, setApplied] = useState<ImportDiff | null>(null)
+  const { loggedIn } = useCloudStatus()
 
   const bounds = useMemo(() => (parsed ? availableDateBounds(parsed.data) : null), [parsed])
   const dataDates = useMemo(() => (parsed ? datesWithData(parsed.data) : new Set<string>()), [parsed])
@@ -159,6 +161,11 @@ export function ImportDataView({ onBack }: ImportDataViewProps) {
             <p className="text-sm text-neutral-600 dark:text-neutral-300">
               エクスポートしたバックアップJSONを選ぶと、現在のデータに取り込みます。既定ではすべての項目・全期間を復元します。
             </p>
+            {loggedIn && (
+              <p className="text-xs text-amber-800 dark:text-amber-200">
+                ログイン中のため、取り込んだ内容はクラウドと他の端末にも反映されます。
+              </p>
+            )}
             <label className="inline-block cursor-pointer rounded bg-neutral-900 px-4 py-2 text-sm text-white dark:bg-white dark:text-neutral-900">
               {busy ? '読み込み中…' : 'ファイルを選ぶ'}
               <input
@@ -325,6 +332,12 @@ export function ImportDataView({ onBack }: ImportDataViewProps) {
               </span>
             </label>
 
+            {loggedIn && (
+              <p className="text-xs text-neutral-500">
+                誤ったインポートで増えた行は、バックアップを取り込み直しても消えません。
+              </p>
+            )}
+
             <p className="rounded bg-neutral-100 px-3 py-2 text-xs text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
               取り込み中はページを閉じたり再読み込みしたりしないでください。
             </p>
@@ -378,6 +391,13 @@ export function ImportDataView({ onBack }: ImportDataViewProps) {
           >
             次へ
           </button>
+        )}
+        {stage === 'preview' && loggedIn && (
+          // The run button is pinned here, so the warning sits right above it
+          // inside the footer rather than at the end of the scrolled body (段階④).
+          <p className="mb-3 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
+            ログイン中のため、取り込んだ内容はクラウドと他の端末にも反映されます。古いバックアップを取り込むと、両方で該当する日が古い内容に戻ります。
+          </p>
         )}
         {stage === 'preview' && (
           <div className="flex gap-2">

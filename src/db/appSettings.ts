@@ -13,7 +13,7 @@ import { todayStr } from '@/lib/date'
 import { DAILY_MESSAGES } from '@/lib/dailyMessages'
 import { pickDailyMessage } from '@/lib/dailyMessageSelection'
 import type { AppSettingsRecord, CustomFlagLabel } from './types'
-import { checkAutoCreatePaused } from './syncGate'
+import { checkAutoCreatePaused, joiningBlocksWrites } from './syncGate'
 
 const SETTINGS_ID = 'app' as const
 
@@ -86,11 +86,15 @@ export async function markWeeklyExportPromptShown(): Promise<void> {
 export async function ensureDailyMessageForToday(): Promise<void> {
   // Not before this device has received the cloud's settings (spec 段階③).
   if (await checkAutoCreatePaused()) return
-  const settings = await getAppSettings()
-  const today = todayStr()
-  if (settings.lastDailyMessageDate === today) return
-  const picked = pickDailyMessage(today, DAILY_MESSAGES, settings.lastDailyMessageId)
-  await updateAppSettings({ lastDailyMessageId: picked.id, lastDailyMessageDate: today })
+  await db.transaction('rw', db.appSettings, async () => {
+    // A join (「捨てて合わせる」) may have started since the check above.
+    if (joiningBlocksWrites()) return
+    const settings = await getAppSettings()
+    const today = todayStr()
+    if (settings.lastDailyMessageDate === today) return
+    const picked = pickDailyMessage(today, DAILY_MESSAGES, settings.lastDailyMessageId)
+    await updateAppSettings({ lastDailyMessageId: picked.id, lastDailyMessageDate: today })
+  })
 }
 
 // Non-destructive per-slot visibility toggle. Unlike renameCustomFlag below,

@@ -3,6 +3,8 @@ import { getHabits } from '@/db/habits'
 import { getHabitResultsForDate, setHabitResult } from '@/db/habitResults'
 import { getAppSettings } from '@/db/appSettings'
 import { HABIT_LIMIT_DEFAULT } from '@/lib/constants'
+import { HABITS_EMPTY_NOTE, HABITS_RECEIVING_NOTE } from '@/lib/habitNotes'
+import { useAutoCreatePaused } from '@/db/syncGate'
 import type { HabitRecord, HabitResultStatus } from '@/db/types'
 
 interface HabitTrackerSectionProps {
@@ -77,6 +79,7 @@ export function HabitTrackerSection({ date }: HabitTrackerSectionProps) {
   const habitResults = useLiveQuery(() => getHabitResultsForDate(date), [date])
   const appSettings = useLiveQuery(() => getAppSettings(), [])
   const habitLimit = appSettings?.habitTrackerLimit ?? HABIT_LIMIT_DEFAULT
+  const paused = useAutoCreatePaused()
 
   if (habits === undefined || habitResults === undefined) return null
 
@@ -84,9 +87,7 @@ export function HabitTrackerSection({ date }: HabitTrackerSectionProps) {
   const statusByHabitId = new Map(habitResults.map((r) => [r.habitId, r.status]))
 
   if (activeHabits.length === 0) {
-    return (
-      <p className="text-sm text-neutral-500">習慣が設定されていません。設定画面から習慣を登録してください。</p>
-    )
+    return <p className="text-sm text-neutral-500">{paused ? HABITS_RECEIVING_NOTE : HABITS_EMPTY_NOTE}</p>
   }
 
   return (

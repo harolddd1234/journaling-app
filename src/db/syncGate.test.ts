@@ -1,5 +1,64 @@
-import { describe, expect, it } from 'vitest'
-import { checkAutoCreatePaused, isAutoCreatePaused } from './syncGate'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  checkAutoCreatePaused,
+  clearJoining,
+  isAutoCreatePaused,
+  isLoginInProgress,
+  joiningBlocksWrites,
+  JOINING_KEY,
+  readJoiningMark,
+  setJoining,
+  setLoginInProgress,
+} from './syncGate'
+
+function memoryStorage(): Storage {
+  const m = new Map<string, string>()
+  return {
+    get length() {
+      return m.size
+    },
+    clear: () => m.clear(),
+    getItem: (k) => m.get(k) ?? null,
+    key: (i) => [...m.keys()][i] ?? null,
+    removeItem: (k) => void m.delete(k),
+    setItem: (k, v) => void m.set(k, String(v)),
+  }
+}
+
+describe('joining mark (段階④)', () => {
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', memoryStorage())
+  })
+  afterEach(() => {
+    setLoginInProgress(false)
+    vi.unstubAllGlobals()
+  })
+
+  it('sets, reads and clears the mark with its time', () => {
+    expect(readJoiningMark()).toBeNull()
+    setJoining(1234)
+    expect(readJoiningMark()).toEqual({ at: 1234 })
+    clearJoining()
+    expect(readJoiningMark()).toBeNull()
+  })
+
+  it('a mark in an unknown form still counts, as an old one', () => {
+    localStorage.setItem(JOINING_KEY, '1')
+    expect(readJoiningMark()).toEqual({ at: 0 })
+  })
+
+  it('the login-in-progress flag is in memory only', () => {
+    setLoginInProgress(true)
+    expect(isLoginInProgress()).toBe(true)
+    expect(readJoiningMark()).toBeNull()
+  })
+
+  it('without a DB URL nothing blocks writes, mark or not', () => {
+    setJoining()
+    setLoginInProgress(true)
+    expect(joiningBlocksWrites()).toBe(false)
+  })
+})
 
 const user = { userId: 'u1', isLoggedIn: true }
 

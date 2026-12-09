@@ -3,10 +3,11 @@ import { db } from './schema'
 import type { HabitRecord } from './types'
 
 // The real gate never pauses in tests (no DB URL), so stub it here.
-const gate = vi.hoisted(() => ({ paused: false, loggedIn: false }))
+const gate = vi.hoisted(() => ({ paused: false, loggedIn: false, joiningNow: false }))
 vi.mock('./syncGate', () => ({
   checkAutoCreatePaused: async () => gate.paused,
   isCloudLoggedIn: () => gate.loggedIn,
+  joiningBlocksWrites: () => gate.joiningNow,
 }))
 
 const { ensureHabitsSeeded } = await import('./habits')
@@ -20,6 +21,7 @@ beforeEach(async () => {
   await Promise.all(db.tables.map((t) => t.clear()))
   gate.paused = false
   gate.loggedIn = false
+  gate.joiningNow = false
 })
 
 describe('自動作成の一時停止', () => {
@@ -35,6 +37,16 @@ describe('自動作成の一時停止', () => {
     await ensureDailyMessageForToday()
     expect(await db.habits.count()).toBe(5)
     expect((await db.appSettings.get('app'))?.lastDailyMessageDate).toBeDefined()
+  })
+
+  it('re-checks inside the write: a join that started after the gate check blocks the write (段階④)', async () => {
+    // The async gate said "not paused", but by the time the transaction runs
+    // 「捨てて合わせる」 has set its mark (and is about to clear the tables).
+    gate.joiningNow = true
+    await ensureHabitsSeeded(5)
+    await ensureDailyMessageForToday()
+    expect(await db.habits.count()).toBe(0)
+    expect(await db.appSettings.count()).toBe(0)
   })
 
   it('does not repair duplicates while paused either', async () => {

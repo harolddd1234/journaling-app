@@ -1,6 +1,6 @@
 import { db } from './schema'
 import type { HabitRecord } from './types'
-import { checkAutoCreatePaused, isCloudLoggedIn } from './syncGate'
+import { checkAutoCreatePaused, isCloudLoggedIn, joiningBlocksWrites } from './syncGate'
 
 function habitContentScore(h: HabitRecord): number {
   return (h.name ? 1 : 0) + (h.attackCriteria ? 1 : 0) + (h.defenseCriteria ? 1 : 0) + (h.active ? 1 : 0)
@@ -23,6 +23,8 @@ export async function ensureHabitsSeeded(limit: number): Promise<void> {
   if (await checkAutoCreatePaused()) return
   const cautious = isCloudLoggedIn()
   await db.transaction('rw', db.habits, db.habitResults, async () => {
+    // A join (「捨てて合わせる」) may have started since the check above.
+    if (joiningBlocksWrites()) return
     const existing = await db.habits.toArray()
 
     const bySlot = new Map<number, HabitRecord[]>()

@@ -125,6 +125,17 @@ export function MonthlyPage({
             </div>
           </div>
         )}
+        {dailyMessage === undefined && autoCreatePaused && (
+          // 一時停止中(ログイン直後の受け取り中)は今日のひとことが後から入る
+          // ため、同じ高さを空けておき［今日を記録する］が動かないようにする
+          // (段階④、UI/UXレビュー)。普段(停止していないとき)は出さない。
+          <div aria-hidden="true" className="invisible space-y-0.5">
+            <p className="text-xs italic">　</p>
+            <div className="text-right">
+              <span className="-m-2 inline-block p-2 text-xs">　</span>
+            </div>
+          </div>
+        )}
       </div>
 
       <button
