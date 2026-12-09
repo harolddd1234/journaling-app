@@ -6,6 +6,9 @@ import { getDailyPage } from '@/db/dailyPages'
 import { useAutoCreatePaused } from '@/db/syncGate'
 import { useJoiningCleanup } from '@/db/cloudStatus'
 import { SyncStoppedBanner } from '@/components/SyncStoppedBanner'
+import { readFlow, useCloudInteractionRouter, type PendingFlow } from '@/db/cloudLogin'
+import { hasCloudUrl } from '@/db/syncGate'
+import { CloudLoginPage } from '@/features/cloud/CloudLoginPage'
 import { currentMonthId, todayStr } from '@/lib/date'
 import { SoftReminderBanner } from '@/components/SoftReminderBanner'
 import { ExportReminderModal } from '@/components/ExportReminderModal'
@@ -30,6 +33,7 @@ type View =
   | 'schedule'
   | 'patternList'
   | 'patternEdit'
+  | 'cloudLogin'
 
 interface GoalDetailTarget {
   monthId: string
@@ -47,6 +51,15 @@ function App() {
   const [scheduleDate, setScheduleDate] = useState(scheduleToday())
   const [scheduleReturn, setScheduleReturn] = useState<'monthly' | 'daily'>('monthly')
   const [patternId, setPatternId] = useState<string | null>(null)
+  // 同期のログイン画面 (段階④b). loginResume: a flow remembered across a reload.
+  const [loginMode, setLoginMode] = useState<'start' | 'relogin'>('start')
+  const [loginResume, setLoginResume] = useState<PendingFlow | null>(null)
+
+  function openLogin(mode: 'start' | 'relogin') {
+    setLoginMode(mode)
+    setLoginResume(null)
+    setView('cloudLogin')
+  }
 
   function openSchedule(from: 'monthly' | 'daily', dailyDate?: string) {
     // From the daily page's *today* (0:00 boundary) open the schedule's today
@@ -67,6 +80,8 @@ function App() {
   const autoCreatePaused = useAutoCreatePaused()
   // Removes the 「捨てて合わせる」 joining mark once it has done its job (段階④).
   useJoiningCleanup()
+  // The addon's login questions asked while no login page is open are cancelled.
+  useCloudInteractionRouter()
   useEffect(() => {
     if (appSettings === undefined || autoCreatePaused) return
     void ensureHabitsSeeded(appSettings.habitTrackerLimit)
@@ -80,6 +95,14 @@ function App() {
       if (!todayRecorded) {
         setDate(todayStr())
         setView('daily')
+      }
+      // A login interrupted by a reload (iPhone PWA while the mail app was
+      // open) reopens the login page, at the email step (段階④b).
+      const flow = hasCloudUrl() ? readFlow() : null
+      if (flow) {
+        setLoginMode(flow.mode)
+        setLoginResume(flow)
+        setView('cloudLogin')
       }
       setInitialized(true)
     })
@@ -105,9 +128,8 @@ function App() {
         }
       />
 
-      {/* 同期が止まったときの帯 (段階④)。［ログインし直す］は段階④bで
-          ログイン画面ができるまで、同期欄のある設定画面へ移るだけ。 */}
-      <SyncStoppedBanner onRelogin={() => setView('appSettings')} />
+      {/* 同期が止まったときの帯 (段階④)。ログイン画面では出さない。 */}
+      {view !== 'cloudLogin' && <SyncStoppedBanner onRelogin={() => openLogin('relogin')} />}
 
       <SoftReminderBanner
         onOpenDaily={() => {
@@ -152,7 +174,11 @@ function App() {
       )}
 
       {view === 'appSettings' && (
-        <AppSettingsForm onBack={() => setView('monthly')} onOpenImport={() => setView('import')} />
+        <AppSettingsForm
+          onBack={() => setView('monthly')}
+          onOpenImport={() => setView('import')}
+          onOpenLogin={openLogin}
+        />
       )}
 
       {view === 'import' && <ImportDataView onBack={() => setView('appSettings')} />}
@@ -178,6 +204,15 @@ function App() {
 
       {view === 'patternEdit' && patternId && (
         <PatternEditPage patternId={patternId} onBack={() => setView('patternList')} />
+      )}
+
+      {view === 'cloudLogin' && (
+        <CloudLoginPage
+          mode={loginMode}
+          resume={loginResume}
+          onClose={() => setView('appSettings')}
+          onDone={() => setView('monthly')}
+        />
       )}
 
       {view === 'goalDetail' && goalDetailTarget && (

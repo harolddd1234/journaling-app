@@ -24,11 +24,12 @@ import { SyncSection } from './SyncSection'
 interface AppSettingsFormProps {
   onBack: () => void
   onOpenImport: () => void
+  onOpenLogin: (mode: 'start' | 'relogin') => void
 }
 
 const HIDDEN_ITEMS_NOTE = '上限を超える項目は一覧から非表示になります（データは保持され、上限を上げると再表示されます）'
 
-export function AppSettingsForm({ onBack, onOpenImport }: AppSettingsFormProps) {
+export function AppSettingsForm({ onBack, onOpenImport, onOpenLogin }: AppSettingsFormProps) {
   const appSettings = useLiveQuery(() => getAppSettings(), [])
   const habitLimit = appSettings?.habitTrackerLimit ?? HABIT_LIMIT_DEFAULT
   const metricsLimit = appSettings?.improvementMetricsLimit ?? IMPROVEMENT_METRICS_LIMIT_DEFAULT
@@ -156,7 +157,7 @@ export function AppSettingsForm({ onBack, onOpenImport }: AppSettingsFormProps) 
         </p>
       </section>
 
-      <SyncSection />
+      <SyncSection onOpenLogin={onOpenLogin} />
 
       <section className="space-y-2">
         <h2 className="text-sm font-semibold text-neutral-700 dark:text-neutral-300">データ管理</h2>

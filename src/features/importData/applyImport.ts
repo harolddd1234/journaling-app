@@ -1,5 +1,5 @@
 import { db } from '@/db/schema'
-import { buildExportEnvelope, exportTables, serializeExportEnvelope, triggerJsonDownload } from '@/db/export'
+import { exportTables, saveBackup } from '@/db/export'
 import { freezePastDaysInTx } from '@/db/schedule'
 import type { ScheduleDayRecord, SchedulePatternRecord } from '@/db/types'
 import { scheduleToday } from '@/lib/schedule'
@@ -18,8 +18,6 @@ export interface TableDiff {
 }
 
 export type ImportDiff = Record<ExportTableName, TableDiff>
-
-const SNAPSHOT_KEEP = 2
 
 function diffFor(fileKeys: (string | number)[], existing: (string | number)[]): TableDiff {
   const set = new Set(existing)
@@ -101,34 +99,14 @@ export function previewImportDiff(
   return computeDiff(selectedRows(parsed.data, selection, range))
 }
 
-async function pruneImportSnapshots(): Promise<void> {
-  const ids = (await db._importSnapshots.toCollection().primaryKeys()) as number[]
-  const excess = ids.slice(0, Math.max(0, ids.length - SNAPSHOT_KEEP))
-  if (excess.length) await db._importSnapshots.bulkDelete(excess)
-}
-
 async function takePreImportBackup(): Promise<void> {
   // Runs entirely outside the write transaction. A failure here (e.g. the DB
-  // read fails) aborts the import before anything is touched.
-  let json: string
+  // read fails) aborts the import before anything is touched. Shared with the
+  // cloud-sync 三択 (export.ts saveBackup: in-app snapshot + best-effort download).
   try {
-    json = serializeExportEnvelope(await buildExportEnvelope())
+    await saveBackup({ download: true })
   } catch {
     throw new Error('インポート前のバックアップ作成に失敗したため、取り込みを中止しました。')
-  }
-  // In-app snapshot: the real undo path, independent of whether the browser
-  // download below actually lands (mobile can swallow it).
-  await db._importSnapshots.add({ createdAt: new Date().toISOString(), envelope: json })
-  await pruneImportSnapshots()
-  // Best-effort file download of the same snapshot. Never let a download
-  // hiccup abort the import — the in-app snapshot above is the real safety net.
-  try {
-    const p = (n: number) => String(n).padStart(2, '0')
-    const d = new Date()
-    const stamp = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`
-    triggerJsonDownload(json, `journaling-app-backup-${stamp}.json`)
-  } catch {
-    // ignored
   }
 }
 

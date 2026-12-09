@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent } fr
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '@/db/schema'
 import { getDailyPage, saveDailyPage } from '@/db/dailyPages'
+import { registerSaveBusyCheck } from '@/db/cloudRecovery'
 import { getAppSettings } from '@/db/appSettings'
 import { getMonthlyPage } from '@/db/monthlyPages'
 import { addDays, toMonthId } from '@/lib/date'
@@ -156,6 +157,21 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly, onOpenSchedule }:
   const remoteChangedRef = useRef(false)
   const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const syncedNoteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  // While anything here is unsaved, the first-sync recovery must not close
+  // and reopen the DB (cloudRecovery.ts, 段階④). Refs only, so register once.
+  useEffect(
+    () =>
+      registerSaveBusyCheck(
+        () =>
+          pendingSaveRef.current !== null ||
+          timerRef.current !== null ||
+          inFlightRef.current > 0 ||
+          draftRef.current !== null ||
+          isComposingRef.current,
+      ),
+    [],
+  )
 
   const buildPending = useCallback((s: PageState): PendingSave | null => {
     const base = baseRef.current

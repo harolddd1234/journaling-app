@@ -100,6 +100,34 @@ export async function downloadDataExport(): Promise<void> {
   triggerJsonDownload(serializeExportEnvelope(envelope), backupFileName(new Date()))
 }
 
+/** In-app snapshots kept in _importSnapshots (oldest pruned first). */
+export const SNAPSHOT_KEEP = 2
+
+async function pruneSnapshots(): Promise<void> {
+  const ids = (await db._importSnapshots.toCollection().primaryKeys()) as number[]
+  const excess = ids.slice(0, Math.max(0, ids.length - SNAPSHOT_KEEP))
+  if (excess.length) await db._importSnapshots.bulkDelete(excess)
+}
+
+/**
+ * A backup before a destructive step: the import, and the cloud-sync 三択
+ * (段階④). The in-app snapshot (_importSnapshots, never synced and not cleared
+ * by 「捨てて合わせる」) is the real safety net; the file download is
+ * best-effort, since a phone can swallow it. Throws if the snapshot can't be
+ * built or stored, so the caller can stop before touching anything.
+ */
+export async function saveBackup({ download }: { download: boolean }): Promise<void> {
+  const json = serializeExportEnvelope(await buildExportEnvelope())
+  await db._importSnapshots.add({ createdAt: new Date().toISOString(), envelope: json })
+  await pruneSnapshots()
+  if (!download) return
+  try {
+    triggerJsonDownload(json, backupFileName(new Date()))
+  } catch {
+    // ignored: the in-app snapshot above is already stored
+  }
+}
+
 // Shared by the manual export button and the import flow's pre-apply backup.
 export function triggerJsonDownload(json: string, fileName: string): void {
   const blob = new Blob([json], { type: 'application/json' })

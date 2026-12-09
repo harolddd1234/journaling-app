@@ -133,6 +133,15 @@ export function useOnline(): boolean {
   return useSyncExternalStore(subscribeOnline, readOnline, () => true)
 }
 
+/** After a logout: the next login starts without a stale time. */
+export function clearLastSynced(): void {
+  try {
+    localStorage.removeItem(LAST_SYNCED_KEY)
+  } catch {
+    // ignored
+  }
+}
+
 function readStoredLastSynced(): Date | undefined {
   try {
     const raw = localStorage.getItem(LAST_SYNCED_KEY)
