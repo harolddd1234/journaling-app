@@ -100,6 +100,12 @@ describe('messages and routing', () => {
     expect(alertText({ type: 'error', messageCode: 'GENERIC_ERROR', message: 'x', messageParams: {} })).toContain('通信状態')
   })
 
+  it('does not show addon warnings (e.g. the evaluation-period notice) as errors', () => {
+    expect(
+      alertText({ type: 'warning', messageCode: 'GENERIC_WARNING', message: 'Your evaluation ends in 30 days', messageParams: {} }),
+    ).toBeNull()
+  })
+
   it('routes code/email/alert and cancels everything else', () => {
     const t = (type: string) => routeInteraction({ type } as DXCUserInteraction)
     expect(t('otp')).toBe('code')

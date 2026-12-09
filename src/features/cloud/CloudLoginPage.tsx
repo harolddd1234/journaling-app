@@ -3,7 +3,7 @@ import { useObservable } from 'dexie-react-hooks'
 import { db } from '@/db/schema'
 import { saveBackup } from '@/db/export'
 import { summarizeLocalRecords, type LocalRecordsSummary } from '@/db/localRecords'
-import { useJoining } from '@/db/syncGate'
+import { useAutoCreatePaused, useJoining } from '@/db/syncGate'
 import {
   clearFlow,
   LoginSession,
@@ -139,17 +139,18 @@ export function CloudLoginPage({ mode, resume, onClose, onDone }: CloudLoginPage
               : '月の目標・スケジュールなどの記録があります'}
           </p>
           <div className="space-y-3">
-            <div className="space-y-1">
-              <button type="button" disabled={busy} onClick={() => void choose(false)} className={BTN_CHOICE}>
-                この端末が最初（クラウドへ上げる）
-              </button>
-              <p className="text-xs text-neutral-500">まだ1台もログインしていないときだけ</p>
-            </div>
+            {/* 「捨てて合わせる」が上（段階⑤の決定）: 2台目以降のほうが多く、上を押しても安全な側にする */}
             <div className="space-y-1">
               <button type="button" disabled={busy} onClick={() => void choose(true)} className={BTN_CHOICE}>
                 この端末のデータを捨ててクラウドに合わせる
               </button>
               <p className="text-xs text-neutral-500">スマホなどで同期済みならこちら</p>
+            </div>
+            <div className="space-y-1">
+              <button type="button" disabled={busy} onClick={() => void choose(false)} className={BTN_CHOICE}>
+                この端末が最初（クラウドへ上げる）
+              </button>
+              <p className="text-xs text-neutral-500">まだ1台もログインしていないときだけ</p>
             </div>
           </div>
           <label className="flex items-start gap-2 text-sm">
@@ -226,6 +227,8 @@ function LoginSteps({ mode, choice, resumed, fixedEmail, onRecordsAppeared, onDo
   }
   const state = useSyncExternalStore(session.subscribe, session.getState)
   const joining = useJoining()
+  // Not joining: paused ⇔ logged in but this user's first sync isn't done yet.
+  const uploading = useAutoCreatePaused()
   const [email, setEmail] = useState(() => rememberedEmail())
   const [code, setCode] = useState('')
   const started = useRef(-1)
@@ -289,6 +292,16 @@ function LoginSteps({ mode, choice, resumed, fixedEmail, onRecordsAppeared, onDo
             </p>
           ) : (
             <p className="text-sm text-neutral-600 dark:text-neutral-300">クラウドの記録を受け取りました。</p>
+          ))}
+        {/* この端末が最初・ログインし直す: そのユーザーでの最初の同期が終わる
+            (persistedSyncState.realms に入る) までは送信中とみなす（段階⑤の決定） */}
+        {!state.cleared &&
+          (uploading ? (
+            <p className="text-sm text-neutral-600 dark:text-neutral-300">
+              クラウドへ送っています…（このままアプリを開いておいてください）
+            </p>
+          ) : (
+            <p className="text-sm text-neutral-600 dark:text-neutral-300">クラウドへ送りました。</p>
           ))}
         <button type="button" onClick={onDone} className={BTN_PRIMARY}>
           月のページへ

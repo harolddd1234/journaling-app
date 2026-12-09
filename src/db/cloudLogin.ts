@@ -33,7 +33,9 @@ export function alertText(alert: DXCAlert): string | null {
     case 'USER_DEACTIVATED':
       return 'このメールアドレスではログインできません（クラウド側で受け付けていません）'
     default:
-      return alert.type === 'info' ? null : GENERIC_ERROR
+      // 'warning' (e.g. the evaluation-period notice) and 'info' are not errors:
+      // showing them as the generic error would read as a failed login.
+      return alert.type === 'error' ? GENERIC_ERROR : null
   }
 }
 
