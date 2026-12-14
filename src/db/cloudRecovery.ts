@@ -1,5 +1,6 @@
 import { db } from './schema'
 import { hasCloudUrl, isLoginInProgress } from './syncGate'
+import { requestPull } from './initialPull'
 
 // 最初の同期の再開 (クラウド同期 段階④, spec 更新履歴「段階④の決定」).
 // When a device's first sync fails (offline at launch, server down), the addon
@@ -64,6 +65,8 @@ async function maybeRestart(): Promise<void> {
   try {
     db.close({ disableAutoOpen: false })
     await db.open()
+    // The reopened addon only pushes on start, like a fresh launch.
+    void requestPull()
   } catch {
     // Next trigger tries again.
   } finally {

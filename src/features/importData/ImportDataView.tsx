@@ -32,6 +32,7 @@ const TABLE_LABELS: Record<ExportTableName, string> = {
   appSettings: 'アプリ設定',
   schedulePatterns: 'スケジュールのパターン',
   scheduleDays: 'スケジュールの記録',
+  readingNotes: '読書メモ',
 }
 
 function effectiveSelection(selection: ImportSelection, parsed: ParsedImport): ImportSelection {

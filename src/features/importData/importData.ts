@@ -4,6 +4,7 @@ import { applyCaffeineRules, HEALTH_SCALE_FIELDS, isCaffeineTimeBand, type Healt
 import { EXPORT_TABLE_NAMES } from '@/db/export'
 import { addDays } from '@/lib/date'
 import { normalizeStoryEntries, type StoryNormalizeStats } from '@/lib/storyEntry'
+import { normalizeProgress, optionalText, PROGRESS_DONE } from '@/lib/readingNotes'
 import {
   computeFreezes,
   dedupeWeekdays,
@@ -24,6 +25,7 @@ import type {
   HabitResultRecord,
   ImprovementMetric,
   MonthlyPageRecord,
+  ReadingNoteRecord,
   ScheduleDayRecord,
   ScheduleItem,
   SchedulePatternRecord,
@@ -434,6 +436,57 @@ function validateSchedule(
   return { schedulePatterns: patterns, scheduleDays: days.map((d) => frozenByDate.get(d.date) ?? d) }
 }
 
+// --- reading notes (2026-12-14) ------------------------------------------------
+
+/**
+ * Bad rows are skipped with a warning rather than failing the whole import
+ * (the other tables are still usable). Progress is snapped to 10..100;
+ * finishedDate is kept only at 100%, and a 100% row without one is imported
+ * as 「読了日不明」 (counted as finished, left out of the yearly charts).
+ */
+function validateReadingNotes(rows: Record<string, unknown>[], warnings: string[]): ReadingNoteRecord[] {
+  const out: ReadingNoteRecord[] = []
+  const seen = new Set<string>()
+  let skipped = 0
+  let duplicated = 0
+  let undated = 0
+  const now = new Date().toISOString()
+  const text = (v: unknown) => (typeof v === 'string' && v.trim() !== '' ? v : undefined)
+  for (const o of rows) {
+    if (!isPlainObject(o) || typeof o.id !== 'string' || o.id.trim() === '' || typeof o.title !== 'string' || o.title.trim() === '') {
+      skipped++
+      continue
+    }
+    if (seen.has(o.id)) {
+      duplicated++
+      continue
+    }
+    seen.add(o.id)
+    const progress = normalizeProgress(o.progress)
+    const finishedDate = progress >= PROGRESS_DONE ? optDate(o.finishedDate) : undefined
+    if (progress >= PROGRESS_DONE && finishedDate === undefined) undated++
+    const rec: ReadingNoteRecord = {
+      id: o.id,
+      title: o.title.trim(),
+      author: optionalText(optStringOrUndefined(o.author)),
+      genre: optionalText(optStringOrUndefined(o.genre)),
+      progress,
+      finishedDate,
+      summary: text(o.summary),
+      highlights: text(o.highlights),
+      note: text(o.note),
+      createdAt: optStringOrUndefined(o.createdAt) ?? now,
+      updatedAt: optStringOrUndefined(o.updatedAt) ?? now,
+    }
+    for (const k of Object.keys(rec) as (keyof ReadingNoteRecord)[]) if (rec[k] === undefined) delete rec[k]
+    out.push(rec)
+  }
+  if (skipped > 0) warnings.push(`読書メモ ${skipped} 件を、タイトルかIDが不正なためスキップしました。`)
+  if (duplicated > 0) warnings.push(`読書メモ ${duplicated} 件を、IDが重複していたためスキップしました。`)
+  if (undated > 0) warnings.push(`読書メモ ${undated} 件は読了日がないため、「読了日不明」として取り込みます（年・月の集計には入りません）。`)
+  return out
+}
+
 // --- envelope parsing --------------------------------------------------------
 
 type RawTables = Record<ExportTableName, Record<string, unknown>[]>
@@ -537,6 +590,7 @@ export function parseImportText(
     habitResults,
     appSettings: validateAppSettings(migrated.appSettings),
     ...validateSchedule(migrated, root.exportedAt, now, warnings),
+    readingNotes: validateReadingNotes(migrated.readingNotes, warnings),
   }
 
   const counts = Object.fromEntries(
@@ -618,6 +672,8 @@ export function selectedRows(
     appSettings: selection.appSettings ? data.appSettings : [],
     schedulePatterns: selection.schedulePatterns ? data.schedulePatterns : [],
     scheduleDays: selection.scheduleDays ? data.scheduleDays.filter((d) => inRange(d.date, range)) : [],
+    // Not date-keyed: all or nothing, regardless of the range.
+    readingNotes: selection.readingNotes ? data.readingNotes : [],
   }
 }
 

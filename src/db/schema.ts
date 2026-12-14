@@ -8,11 +8,12 @@ import type {
   HabitResultRecord,
   ImportSnapshotRecord,
   MonthlyPageRecord,
+  ReadingNoteRecord,
   ScheduleDayRecord,
   SchedulePatternRecord,
 } from './types'
 import { HABIT_LIMIT_DEFAULT, IMPROVEMENT_METRICS_LIMIT_DEFAULT } from '@/lib/constants'
-import { fillAppSettings, fillDailyPage, fillMonthlyPage, fillScheduleDay } from './readDefaults'
+import { fillAppSettings, fillDailyPage, fillMonthlyPage, fillReadingNote, fillScheduleDay } from './readDefaults'
 
 // Public Dexie Cloud DB URL. Unset (as in stage ② of the rollout, and in
 // tests) means no sync and no network access at all.
@@ -26,6 +27,7 @@ export class JournalDB extends Dexie {
   appSettings!: Table<AppSettingsRecord, string>
   schedulePatterns!: Table<SchedulePatternRecord, string>
   scheduleDays!: Table<ScheduleDayRecord, string>
+  readingNotes!: Table<ReadingNoteRecord, string>
   _importSnapshots!: Table<ImportSnapshotRecord, number>
 
   // The name is injectable only so the upgrade test can use its own database.
@@ -237,12 +239,19 @@ export class JournalDB extends Dexie {
             }
           })
       })
+    // 読書メモ (2026-12-14): a new synced table, nothing else. Adding a table
+    // (no .upgrade()) is still allowed under the cloud-sync rule; keys are
+    // app-generated UUID strings like the other tables.
+    this.version(12).stores({
+      readingNotes: 'id',
+    })
     // Field-level saves (upsert) can leave a row with only some fields; fill
-    // the rest on read (see readDefaults.ts). Not a schema change: verno stays 11.
+    // the rest on read (see readDefaults.ts). Hooks are not a schema change.
     this.dailyPages.hook('reading', fillDailyPage)
     this.monthlyPages.hook('reading', fillMonthlyPage)
     this.scheduleDays.hook('reading', fillScheduleDay)
     this.appSettings.hook('reading', fillAppSettings)
+    this.readingNotes.hook('reading', fillReadingNote)
   }
 }
 

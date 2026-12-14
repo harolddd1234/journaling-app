@@ -35,16 +35,18 @@ function habitHasContent(h: HabitRecord): boolean {
  */
 export async function summarizeLocalRecords(): Promise<LocalRecordsSummary> {
   return db.transaction('r', exportTables(), async () => {
-    const [dailyCount, lastDaily, monthly, results, patterns, days, habits, settingsRow] = await Promise.all([
-      db.dailyPages.count(),
-      db.dailyPages.orderBy('date').last(),
-      db.monthlyPages.count(),
-      db.habitResults.count(),
-      db.schedulePatterns.count(),
-      db.scheduleDays.count(),
-      db.habits.toArray(),
-      db.appSettings.get('app'),
-    ])
+    const [dailyCount, lastDaily, monthly, results, patterns, days, readingNotes, habits, settingsRow] =
+      await Promise.all([
+        db.dailyPages.count(),
+        db.dailyPages.orderBy('date').last(),
+        db.monthlyPages.count(),
+        db.habitResults.count(),
+        db.schedulePatterns.count(),
+        db.scheduleDays.count(),
+        db.readingNotes.count(),
+        db.habits.toArray(),
+        db.appSettings.get('app'),
+      ])
     let settingsChanged = false
     if (settingsRow !== undefined) {
       const s = await getAppSettings()
@@ -56,7 +58,13 @@ export async function summarizeLocalRecords(): Promise<LocalRecordsSummary> {
         !sameValue(s.customFlagLabels, normalizeCustomFlagLabels(undefined))
     }
     const hasOtherRecords =
-      monthly > 0 || results > 0 || patterns > 0 || days > 0 || habits.some(habitHasContent) || settingsChanged
+      monthly > 0 ||
+      results > 0 ||
+      patterns > 0 ||
+      days > 0 ||
+      readingNotes > 0 ||
+      habits.some(habitHasContent) ||
+      settingsChanged
     return {
       hasRecords: dailyCount > 0 || hasOtherRecords,
       dailyCount,
@@ -67,8 +75,8 @@ export async function summarizeLocalRecords(): Promise<LocalRecordsSummary> {
 }
 
 /**
- * Empties the 7 synced tables in one transaction and checks they are empty
- * before committing (throws otherwise, rolling back). _importSnapshots is
+ * Empties the synced tables (every exported table) in one transaction and
+ * checks they are empty before committing (throws otherwise, rolling back). _importSnapshots is
  * kept. Run only while logged out: then the addon doesn't record these
  * deletes for sync, so the cloud's data is untouched.
  */

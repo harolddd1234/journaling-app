@@ -6,6 +6,7 @@ import type {
   HabitRecord,
   HabitResultRecord,
   MonthlyPageRecord,
+  ReadingNoteRecord,
   ScheduleDayRecord,
   SchedulePatternRecord,
 } from './types'
@@ -15,6 +16,7 @@ import type {
 // excluded even before its removal (2026-09-14, weekly review feature
 // deleted). _importSnapshots is internal bookkeeping, never exported.
 // schedulePatterns/scheduleDays added 2026-11-17 (schemaVersion 9).
+// readingNotes added 2026-12-14 (schemaVersion 12).
 export const EXPORT_TABLE_NAMES = [
   'habits',
   'monthlyPages',
@@ -23,6 +25,7 @@ export const EXPORT_TABLE_NAMES = [
   'appSettings',
   'schedulePatterns',
   'scheduleDays',
+  'readingNotes',
 ] as const
 
 export type ExportTableName = (typeof EXPORT_TABLE_NAMES)[number]
@@ -38,6 +41,7 @@ interface ExportRowTypes {
   appSettings: AppSettingsRecord
   schedulePatterns: SchedulePatternRecord
   scheduleDays: ScheduleDayRecord
+  readingNotes: ReadingNoteRecord
 }
 
 export type ExportData = { [K in ExportTableName]: ExportRowTypes[K][] }
@@ -62,7 +66,7 @@ export async function exportAllData(): Promise<ExportData> {
   // Rows are stripped of the cloud-sync bookkeeping fields (see syncFields).
   const all = <T extends object>(rows: Promise<T[]>) => rows.then((r) => r.map(stripSyncFields))
   return db.transaction('r', exportTables(), async () => {
-    const [habits, monthlyPages, dailyPages, habitResults, appSettings, schedulePatterns, scheduleDays] =
+    const [habits, monthlyPages, dailyPages, habitResults, appSettings, schedulePatterns, scheduleDays, readingNotes] =
       await Promise.all([
         all(db.habits.toArray()),
         all(db.monthlyPages.toArray()),
@@ -71,8 +75,9 @@ export async function exportAllData(): Promise<ExportData> {
         all(db.appSettings.toArray()),
         all(db.schedulePatterns.toArray()),
         all(db.scheduleDays.toArray()),
+        all(db.readingNotes.toArray()),
       ])
-    return { habits, monthlyPages, dailyPages, habitResults, appSettings, schedulePatterns, scheduleDays }
+    return { habits, monthlyPages, dailyPages, habitResults, appSettings, schedulePatterns, scheduleDays, readingNotes }
   })
 }
 

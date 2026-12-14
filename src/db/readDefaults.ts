@@ -59,3 +59,9 @@ export function fillAppSettings<T>(row: T): T {
     updatedAt: '',
   }))
 }
+
+// 読書メモ: rows are created whole (add), so this only guards odd rows (e.g.
+// a partial row arriving from another device).
+export function fillReadingNote<T>(row: T): T {
+  return fill(row, () => ({ title: '', progress: 10, createdAt: '', updatedAt: '' }))
+}

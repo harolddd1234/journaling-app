@@ -21,6 +21,9 @@ import { GoalDetailPage } from '@/features/monthly/GoalDetailPage'
 import { ScheduleDayPage } from '@/features/schedule/ScheduleDayPage'
 import { PatternListPage } from '@/features/schedule/PatternListPage'
 import { PatternEditPage } from '@/features/schedule/PatternEditPage'
+import { ReadingNotesPage, type ReadingTab } from '@/features/reading/ReadingNotesPage'
+import { ReadingNoteEditPage } from '@/features/reading/ReadingNoteEditPage'
+import type { ReadingSort } from '@/lib/readingNotes'
 import { scheduleToday } from '@/lib/schedule'
 
 type View =
@@ -34,6 +37,8 @@ type View =
   | 'patternList'
   | 'patternEdit'
   | 'cloudLogin'
+  | 'reading'
+  | 'readingEdit'
 
 interface GoalDetailTarget {
   monthId: string
@@ -54,6 +59,12 @@ function App() {
   // 同期のログイン画面 (段階④b). loginResume: a flow remembered across a reload.
   const [loginMode, setLoginMode] = useState<'start' | 'relogin'>('start')
   const [loginResume, setLoginResume] = useState<PendingFlow | null>(null)
+  // 読書メモ (2026-12-14). Tab, sort and scroll survive the trip to a note and
+  // back, but only while the app is open (a reload starts at 更新順).
+  const [readingTab, setReadingTab] = useState<ReadingTab>('list')
+  const [readingSort, setReadingSort] = useState<ReadingSort>('updated')
+  const [readingScrollY, setReadingScrollY] = useState(0)
+  const [readingNoteId, setReadingNoteId] = useState<string | null>(null)
 
   function openLogin(mode: 'start' | 'relogin') {
     setLoginMode(mode)
@@ -145,6 +156,11 @@ function App() {
           onOpenSettings={() => setView('settings')}
           onOpenAppSettings={() => setView('appSettings')}
           onOpenSchedule={() => openSchedule('monthly')}
+          onOpenReading={() => {
+            setReadingTab('list')
+            setReadingScrollY(0)
+            setView('reading')
+          }}
           onOpenDaily={() => {
             setDate(todayStr())
             setView('daily')
@@ -213,6 +229,27 @@ function App() {
           onClose={() => setView('appSettings')}
           onDone={() => setView('monthly')}
         />
+      )}
+
+      {view === 'reading' && (
+        <ReadingNotesPage
+          tab={readingTab}
+          onChangeTab={setReadingTab}
+          sort={readingSort}
+          onChangeSort={setReadingSort}
+          restoreScrollY={readingScrollY}
+          onOpenNote={(id, scrollY) => {
+            setReadingNoteId(id)
+            setReadingScrollY(scrollY)
+            window.scrollTo(0, 0)
+            setView('readingEdit')
+          }}
+          onBack={() => setView('monthly')}
+        />
+      )}
+
+      {view === 'readingEdit' && (
+        <ReadingNoteEditPage key={readingNoteId ?? 'new'} noteId={readingNoteId} onBack={() => setView('reading')} />
       )}
 
       {view === 'goalDetail' && goalDetailTarget && (

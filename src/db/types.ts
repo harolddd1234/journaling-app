@@ -184,6 +184,26 @@ export interface ScheduleDayRecord {
   updatedAt: string
 }
 
+// 読書メモ (2026-12-14, DB version 12). One book per row. Saved field by
+// field (add once, then update), so progress and finishedDate are always
+// written together. finishedDate is present only while progress is 100 (an
+// imported 100% row may lack it: 「読了日不明」).
+export interface ReadingNoteRecord {
+  id: string
+  title: string
+  author?: string
+  genre?: string
+  // 10..100 in steps of 10. New books start at 10 (no 0% / 未着手 state).
+  progress: number
+  // Local calendar date (YYYY-MM-DD, 0:00 boundary) the book reached 100%.
+  finishedDate?: string
+  summary?: string
+  highlights?: string
+  note?: string
+  createdAt: string
+  updatedAt: string
+}
+
 // One pre-import backup of the whole DB, taken automatically just before an
 // import is applied so the user has an in-app "undo" even if the browser
 // download of the same snapshot is lost. Only the most recent few are kept.

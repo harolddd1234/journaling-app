@@ -28,7 +28,7 @@ function diffFor(fileKeys: (string | number)[], existing: (string | number)[]): 
 
 // rows must already be narrowed to the selected tables and range-filtered.
 async function computeDiff(rows: ExportData): Promise<ImportDiff> {
-  const [hk, mk, dk, rk, ak, pk, sk] = await Promise.all([
+  const [hk, mk, dk, rk, ak, pk, sk, nk] = await Promise.all([
     db.habits.toCollection().primaryKeys(),
     db.monthlyPages.toCollection().primaryKeys(),
     db.dailyPages.toCollection().primaryKeys(),
@@ -36,6 +36,7 @@ async function computeDiff(rows: ExportData): Promise<ImportDiff> {
     db.appSettings.toCollection().primaryKeys(),
     db.schedulePatterns.toCollection().primaryKeys(),
     db.scheduleDays.toCollection().primaryKeys(),
+    db.readingNotes.toCollection().primaryKeys(),
   ])
   return {
     habits: diffFor(rows.habits.map((r) => r.habitId), hk),
@@ -45,6 +46,7 @@ async function computeDiff(rows: ExportData): Promise<ImportDiff> {
     appSettings: diffFor(rows.appSettings.map((r) => r.id), ak),
     schedulePatterns: diffFor(rows.schedulePatterns.map((r) => r.id), pk),
     scheduleDays: diffFor(rows.scheduleDays.map((r) => r.date), sk),
+    readingNotes: diffFor(rows.readingNotes.map((r) => r.id), nk),
   }
 }
 
@@ -56,6 +58,8 @@ async function putAll(rows: ExportData, today: string): Promise<void> {
   if (rows.appSettings.length) await db.appSettings.bulkPut(rows.appSettings)
   if (rows.schedulePatterns.length) await putSchedulePatterns(rows.schedulePatterns, today)
   if (rows.scheduleDays.length) await putScheduleDays(rows.scheduleDays)
+  // Whole rows, like the other tables: the file's content replaces the row.
+  if (rows.readingNotes.length) await db.readingNotes.bulkPut(rows.readingNotes)
 }
 
 // Importing patterns changes what un-frozen past days would resolve to, so

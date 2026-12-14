@@ -19,6 +19,11 @@ interface ScoreInputProps {
   hint?: string
   // Word for the selected value, shown right after the label (e.g. "低め").
   valueLabel?: string
+  // Fixed grid columns (e.g. 5 for a 10-option scale that must not wrap
+  // unevenly on a 375px screen). Omitted: buttons flow and wrap.
+  columns?: number
+  // false: re-tapping the selected value keeps it (a value is always set).
+  allowClear?: boolean
 }
 
 const DEFAULT_SCORES = Array.from({ length: 5 }, (_, i) => i + 1)
@@ -32,6 +37,8 @@ export function ScoreInput({
   labels,
   hint,
   valueLabel,
+  columns,
+  allowClear = true,
 }: ScoreInputProps) {
   const id = useId()
   return (
@@ -53,15 +60,16 @@ export function ScoreInput({
         role="group"
         aria-labelledby={`${id}-label`}
         aria-describedby={hint ? `${id}-hint` : undefined}
-        className="flex flex-wrap gap-1"
+        className={columns ? 'grid gap-1' : 'flex flex-wrap gap-1'}
+        style={columns ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } : undefined}
       >
         {options.map((score, i) => (
           <button
             key={score}
             type="button"
             aria-pressed={value === score}
-            onClick={() => onChange(value === score ? undefined : score)}
-            className={`h-8 w-8 rounded border text-sm ${
+            onClick={() => onChange(value === score ? (allowClear ? undefined : score) : score)}
+            className={`h-8 ${columns ? 'w-full' : 'w-8'} rounded border text-sm ${
               value === score
                 ? 'border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-neutral-900'
                 : value === undefined && prevValue === score

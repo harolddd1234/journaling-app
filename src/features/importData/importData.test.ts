@@ -406,6 +406,7 @@ describe('selection & range helpers', () => {
     appSettings: [],
     schedulePatterns: [],
     scheduleDays: [],
+    readingNotes: [{ id: 'n1', title: '本', progress: 10, createdAt: '', updatedAt: '' }],
   }
 
   it('availableDateBounds spans dailyPages + habitResults', () => {
@@ -432,5 +433,40 @@ describe('selection & range helpers', () => {
   it('warns when habitResults is selected without habits', () => {
     const w = dependencyWarnings(data, { ...fullSelection(), habits: false })
     expect(w.join()).toContain('習慣')
+  })
+})
+
+describe('parseImportText — readingNotes (2026-12-14)', () => {
+  it('reads an older backup without the table as empty', () => {
+    expect(parse(envelope({})).data.readingNotes).toEqual([])
+  })
+
+  it('skips bad rows with warnings, snaps progress, keeps 100% without a date as 「読了日不明」', () => {
+    const res = parse(
+      envelope({
+        readingNotes: [
+          { id: 'a', title: ' 本A ', progress: 44, finishedDate: '2026-01-01', author: '  ', createdAt: 'c', updatedAt: 'u' },
+          { id: 'b', title: '本B', progress: 100 },
+          { id: 'c', title: '' },
+          { title: 'no id' },
+          'junk',
+          { id: 'a', title: '重複' },
+        ],
+      }),
+    )
+    expect(res.data.readingNotes).toHaveLength(2)
+    expect(res.data.readingNotes[0]).toEqual({ id: 'a', title: '本A', progress: 40, createdAt: 'c', updatedAt: 'u' })
+    expect(res.data.readingNotes[1]).toMatchObject({ id: 'b', progress: 100 })
+    expect(res.data.readingNotes[1]).not.toHaveProperty('finishedDate')
+    expect(res.warnings.join('\n')).toMatch(/読書メモ 3 件を、タイトルかIDが不正/)
+    expect(res.warnings.join('\n')).toMatch(/読書メモ 1 件を、IDが重複/)
+    expect(res.warnings.join('\n')).toMatch(/読了日不明/)
+  })
+
+  it('is not range-filtered (all or nothing)', () => {
+    const parsed = parse(envelope({ readingNotes: [{ id: 'a', title: '本', progress: 10 }] }))
+    const rows = selectedRows(parsed.data, fullSelection(), { start: '2030-01-01', end: '2030-01-02' })
+    expect(rows.readingNotes).toHaveLength(1)
+    expect(selectedRows(parsed.data, { ...fullSelection(), readingNotes: false }, null).readingNotes).toEqual([])
   })
 })

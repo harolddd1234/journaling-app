@@ -1,3 +1,4 @@
+import { newId } from './id'
 import type {
   StoryEntry,
   StoryRating,
@@ -99,15 +100,7 @@ export function isStoryRating(v: unknown): v is StoryRating {
 }
 
 export function newStoryId(): string {
-  // randomUUID needs a secure context; a LAN dev URL on a phone isn't one.
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    try {
-      return crypto.randomUUID()
-    } catch {
-      // fall through
-    }
-  }
-  return `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+  return newId('s')
 }
 
 export function timeSlotLabel(slot: StoryTimeSlot): string {
