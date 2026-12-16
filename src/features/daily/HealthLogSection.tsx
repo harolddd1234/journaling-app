@@ -1,7 +1,7 @@
-import { memo, useState } from 'react'
+import { memo, useId, useState } from 'react'
 import type { CustomFlagLabel, HealthLog } from '@/db/types'
 import { ScoreInput } from '@/components/ScoreInput'
-import { applyCaffeineRules, HEALTH_BUTTON_FIELDS } from '@/lib/healthLog'
+import { applyCaffeineRules, HEALTH_INPUT_FIELDS } from '@/lib/healthLog'
 import { SLEEP_QUALITY_NOTE, SLEEP_QUALITY_WORDS } from '@/lib/sleepDiary'
 import { TimeBandInput } from './TimeBandInput'
 import { YesNoInput } from './YesNoInput'
@@ -13,10 +13,6 @@ interface HealthLogSectionProps {
   prevValue?: Partial<HealthLog>
   onChange: (value: HealthLog) => void
   customFlagLabels: CustomFlagLabel[]
-}
-
-function clampMinutes(n: number): number {
-  return Math.min(99, Math.max(0, Math.round(n)))
 }
 
 // memo: no IME text fields here (time/number/score buttons), but this keeps a
@@ -32,8 +28,10 @@ export const HealthLogSection = memo(function HealthLogSection({
     onChange(applyCaffeineRules({ ...value, ...partial }))
   }
 
-  // 睡眠の質の「?」 (2026-12-16): the longer note opens only on demand.
+  // 睡眠の質の「i」 (2026-12-16): the scale words and the note open only on
+  // demand (nothing beside the label moves when a value is picked).
   const [sleepNoteOpen, setSleepNoteOpen] = useState(false)
+  const sleepNoteId = useId()
 
   // Stored empty slots are null (v11); YesNoInput speaks undefined for
   // "not entered", so convert at this boundary in both directions.
@@ -72,38 +70,10 @@ export const HealthLogSection = memo(function HealthLogSection({
         </div>
       </div>
 
+      {/* 布団を出るまで (activityStartMinutes) lives inside this since 2026-12-16. */}
       <SleepDiarySection value={value} patch={patch} />
 
-      <div className="space-y-1">
-        <label htmlFor="activityStartMinutes" className="text-sm font-medium text-neutral-500">
-          行動開始までに要した時間
-        </label>
-        <div className="flex items-center gap-2">
-          <input
-            id="activityStartMinutes"
-            type="number"
-            inputMode="numeric"
-            min={0}
-            max={99}
-            value={value.activityStartMinutes ?? ''}
-            onChange={(e) => {
-              const raw = e.target.value
-              if (raw === '') {
-                patch({ activityStartMinutes: undefined })
-                return
-              }
-              const n = Number(raw)
-              if (Number.isNaN(n)) return
-              patch({ activityStartMinutes: clampMinutes(n) })
-            }}
-            // text-base (16px): iOS zooms into smaller inputs on focus.
-            className="w-20 rounded border border-neutral-300 px-3 py-2 text-base dark:border-neutral-700 dark:bg-neutral-900"
-          />
-          <span className="text-sm text-neutral-500">分</span>
-        </div>
-      </div>
-
-      {HEALTH_BUTTON_FIELDS.map((field) =>
+      {HEALTH_INPUT_FIELDS.map((field) =>
         field.kind === 'scale' ? (
           <div key={field.key}>
             <ScoreInput
@@ -116,23 +86,37 @@ export const HealthLogSection = memo(function HealthLogSection({
               labels={field.labels}
               {...(field.key === 'sleepQuality'
                 ? {
-                    valueLabel: value.sleepQuality === undefined ? undefined : SLEEP_QUALITY_WORDS[value.sleepQuality],
                     labelExtra: (
+                      // 44px tap area around a 16px icon; the negative margins
+                      // keep the row's height and the icon right by the label.
                       <button
                         type="button"
                         aria-label="睡眠の質の評価のしかた"
                         aria-expanded={sleepNoteOpen}
+                        aria-controls={sleepNoteId}
                         onClick={() => setSleepNoteOpen((o) => !o)}
-                        className="-my-2 ml-1 px-2 py-2 font-normal text-neutral-400"
+                        className={`-my-3 -ml-2.5 -mr-3.5 inline-flex h-11 w-11 items-center justify-center ${
+                          sleepNoteOpen ? 'text-neutral-800 dark:text-neutral-200' : 'text-neutral-500'
+                        }`}
                       >
-                        ?
+                        <InfoIcon filled={sleepNoteOpen} />
                       </button>
                     ),
                   }
                 : {})}
             />
             {field.key === 'sleepQuality' && sleepNoteOpen && (
-              <p className="mt-1 text-xs text-neutral-500">{SLEEP_QUALITY_NOTE}</p>
+              <div id={sleepNoteId} className="mt-1 space-y-0.5 text-xs text-neutral-500">
+                <p className="flex flex-wrap gap-x-3">
+                  {Object.entries(SLEEP_QUALITY_WORDS).map(([n, word]) => (
+                    <span key={n} className="whitespace-nowrap">
+                      {n}
+                      {word}
+                    </span>
+                  ))}
+                </p>
+                <p>{SLEEP_QUALITY_NOTE}</p>
+              </div>
             )}
           </div>
         ) : // 0杯の日は時間帯を聞かない(選択済みの値は applyCaffeineRules が解除する)。
@@ -161,3 +145,21 @@ export const HealthLogSection = memo(function HealthLogSection({
     </div>
   )
 })
+
+// Circled "i" (information). Inline SVG: no icon library in this app.
+function InfoIcon({ filled }: { filled: boolean }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" className="shrink-0">
+      <circle cx="8" cy="8" r="7" fill={filled ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.5" />
+      <circle cx="8" cy="4.75" r="1" className={filled ? 'fill-white dark:fill-neutral-900' : 'fill-current'} />
+      <rect
+        x="7.25"
+        y="6.75"
+        width="1.5"
+        height="5"
+        rx="0.75"
+        className={filled ? 'fill-white dark:fill-neutral-900' : 'fill-current'}
+      />
+    </svg>
+  )
+}

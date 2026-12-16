@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { toLocalIso } from './date'
 import {
+  ACTIVITY_START_OPTIONS,
   clampSleepMinutes,
+  SLEEP_LATENCY_OPTIONS,
+  SLEEP_MINUTES_MAX,
+  WASO_OPTIONS,
   hasSleepDiary,
   inBedToWakeMinutes,
   isValidTime,
@@ -11,6 +15,24 @@ import {
 } from './sleepDiary'
 
 describe('sleep diary', () => {
+  it('has ascending, unique minute buttons within range (9 at most: one grid row)', () => {
+    for (const opts of [SLEEP_LATENCY_OPTIONS, WASO_OPTIONS, ACTIVITY_START_OPTIONS]) {
+      expect(opts.length).toBeLessThanOrEqual(9)
+      opts.forEach((n, i) => {
+        expect(n).toBeGreaterThanOrEqual(0)
+        expect(n).toBeLessThanOrEqual(SLEEP_MINUTES_MAX)
+        if (i > 0) expect(n).toBeGreaterThan(opts[i - 1])
+      })
+    }
+    expect([...WASO_OPTIONS]).toEqual([0, 5, 10, 15, 30, 45, 60, 90, 120])
+    expect([...ACTIVITY_START_OPTIONS]).toEqual([0, 5, 10, 15, 30, 45, 60, 90, 120])
+  })
+
+  it('does not count 布団を出るまで (activityStartMinutes) as a diary value', () => {
+    expect(hasSleepDiary({ activityStartMinutes: 10 })).toBe(false)
+    expect(sleepDiaryWarnings({ inBedTime: undefined, wakeTime: '07:00', activityStartMinutes: 600 })).toEqual([])
+  })
+
   it('resolves inBedTime to the previous day from 12:00', () => {
     expect(inBedToWakeMinutes('23:30', '07:00')).toBe(450)
     expect(inBedToWakeMinutes('12:00', '07:00')).toBe(19 * 60)

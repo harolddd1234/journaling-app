@@ -4,7 +4,9 @@ import {
   applyCaffeineRules,
   CAFFEINE_TIME_BANDS,
   HEALTH_BUTTON_FIELDS,
+  HEALTH_INPUT_FIELDS,
   HEALTH_LOG_KEYS,
+  HEALTH_SCALE_FIELDS,
   initialHealthLog,
   isHealthLogEmpty,
 } from './healthLog'
@@ -31,8 +33,25 @@ describe('HEALTH_BUTTON_FIELDS', () => {
   })
 
   it('places the caffeine time band right after the caffeine amount', () => {
-    const keys = HEALTH_BUTTON_FIELDS.map((f) => f.key)
-    expect(keys.indexOf('caffeineLastTimeBand')).toBe(keys.indexOf('caffeineAmount') + 1)
+    for (const list of [HEALTH_BUTTON_FIELDS, HEALTH_INPUT_FIELDS]) {
+      const keys = list.map((f) => f.key)
+      expect(keys.indexOf('caffeineLastTimeBand')).toBe(keys.indexOf('caffeineAmount') + 1)
+    }
+  })
+})
+
+describe('retired fields (集中力, 2026-12-16)', () => {
+  it('leaves focusScore out of the daily input and the monthly summary', () => {
+    expect(HEALTH_INPUT_FIELDS.map((f) => f.key)).not.toContain('focusScore')
+  })
+
+  it('keeps focusScore for import validation and storage', () => {
+    expect(HEALTH_SCALE_FIELDS.map((f) => f.key)).toContain('focusScore')
+    expect(HEALTH_LOG_KEYS).toContain('focusScore')
+  })
+
+  it('retires nothing else', () => {
+    expect(HEALTH_BUTTON_FIELDS.length - HEALTH_INPUT_FIELDS.length).toBe(1)
   })
 })
 

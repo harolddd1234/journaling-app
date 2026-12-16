@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { HealthLog } from '@/db/types'
 import { ScoreInput } from '@/components/ScoreInput'
 import {
+  ACTIVITY_START_OPTIONS,
   AWAKENINGS_LABELS,
   AWAKENINGS_OPTIONS,
   hasSleepDiary,
@@ -17,7 +18,7 @@ interface SleepDiarySectionProps {
 }
 
 // 睡眠日誌（詳細・任意）(2026-12-16, spec ◎体調ログ). Closed unless the day
-// already has a diary value: on a low day nothing here asks for attention.
+// already has one of the 4 diary values (布団を出るまで alone doesn't open it): on a low day nothing here asks for attention.
 // Until toggled by hand it follows the data (a day's values may load, or
 // arrive from the other device, after this mounts). The parent remounts this
 // per date (keyed), so a toggle doesn't carry over to another day.
@@ -89,6 +90,16 @@ export function SleepDiarySection({ value, patch }: SleepDiarySectionProps) {
             value={value.wasoMin}
             options={WASO_OPTIONS}
             onChange={(v) => patch({ wasoMin: v })}
+          />
+
+          {/* activityStartMinutes (「行動開始までに要した時間」 until 2026-12-16):
+              moved in here, but not counted by hasSleepDiary, so a day with
+              only this value keeps the section closed (user decision). */}
+          <MinutesChoiceInput
+            label="布団を出るまで"
+            value={value.activityStartMinutes}
+            options={ACTIVITY_START_OPTIONS}
+            onChange={(v) => patch({ activityStartMinutes: v })}
           />
 
           {warnings.map((w) => (

@@ -5,7 +5,7 @@ import { getDailyPage, saveDailyPage } from '@/db/dailyPages'
 import { registerSaveBusyCheck } from '@/db/cloudRecovery'
 import { getAppSettings } from '@/db/appSettings'
 import { getMonthlyPage } from '@/db/monthlyPages'
-import { addDays, todayStr, toMonthId } from '@/lib/date'
+import { addDays, isJumpableDate, JUMP_DATE_MAX, JUMP_DATE_MIN, toMonthId } from '@/lib/date'
 import { normalizeCustomFlagLabels } from '@/lib/customFlags'
 import { initialHealthLog } from '@/lib/healthLog'
 import {
@@ -48,9 +48,6 @@ interface DailyPageProps {
   date: string
   onChangeDate: (date: string) => void
   onOpenMonthly: () => void
-  onOpenSchedule: () => void
-  // 反応時間テスト (2026-12-16): the link shows on today's page only.
-  onOpenPvt: () => void
 }
 
 interface PageState {
@@ -73,10 +70,12 @@ function contentOf(s: Omit<PageState, 'date'>): DailyContent {
   return toDailyContent({ ...s.healthLog, highlight: s.highlight, storyEntries: s.storyEntries })
 }
 
+// 'date' is the header's jump-to-date field: picking a date moves to another
+// day, so it must not count as "editing" (spec 2026-12-16「日次ページの見直し」).
 function isTextField(el: EventTarget | null): boolean {
   if (el instanceof HTMLTextAreaElement) return true
   if (!(el instanceof HTMLInputElement)) return false
-  return !['button', 'checkbox', 'radio', 'submit', 'reset', 'range', 'color', 'file'].includes(el.type)
+  return !['button', 'checkbox', 'radio', 'submit', 'reset', 'range', 'color', 'file', 'date'].includes(el.type)
 }
 
 /**
@@ -99,7 +98,7 @@ function restorableDraft(date: string, entries: StoryEntry[]): StoryDraft | null
   return entry ? { ...stored, mode: 'edit' } : stored
 }
 
-export function DailyPage({ date, onChangeDate, onOpenMonthly, onOpenSchedule, onOpenPvt }: DailyPageProps) {
+export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps) {
   const [loaded, setLoaded] = useState(false)
   const [highlight, setHighlight] = useState('')
   const [storyEntries, setStoryEntries] = useState<StoryEntry[]>([])
@@ -391,6 +390,8 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly, onOpenSchedule, o
     let cancelled = false
     setLoaded(false)
     setSaveStatus('idle')
+    // A focused field of the previous day is gone without a blur.
+    focusInFieldRef.current = false
     loadedDateRef.current = null
     committedRef.current = null
     baseRef.current = null
@@ -554,10 +555,6 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly, onOpenSchedule, o
     updateDraft(newDraft(date, new Date()))
   }, [date, updateDraft])
 
-  if (!loaded) {
-    return <p className="p-4 text-sm text-neutral-500">読み込み中...</p>
-  }
-
   return (
     <div
       className="space-y-6 p-4"
@@ -576,104 +573,152 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly, onOpenSchedule, o
         </div>
       )}
 
-      <header className="flex items-center justify-between">
-        <button type="button" onClick={() => onChangeDate(addDays(date, -1))} aria-label="前の日">
-          ←
-        </button>
-        <h1 className="text-lg font-medium">{date}</h1>
-        <button type="button" onClick={() => onChangeDate(addDays(date, 1))} aria-label="次の日">
-          →
-        </button>
-      </header>
-
-      <div className="flex items-center gap-4">
-        <button type="button" onClick={onOpenMonthly} className="text-sm underline">
+      {/* The top stays while a day loads, so the date field (and its open
+          picker) isn't unmounted on a date change (UI/UX + senior review). */}
+      <div className="space-y-3">
+        {/* Same look as the monthly page's 「今日を記録する」 (2026-12-16). */}
+        <button
+          type="button"
+          onClick={onOpenMonthly}
+          className="w-full rounded bg-neutral-900 py-2 text-white dark:bg-white dark:text-neutral-900"
+        >
           月次ページへ
         </button>
-        <button type="button" onClick={onOpenSchedule} className="text-sm underline">
-          スケジュールへ
-        </button>
-        {date === todayStr() && (
-          <button type="button" onClick={onOpenPvt} className="text-sm underline">
-            反応テスト
+
+        <header className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => onChangeDate(addDays(date, -1))}
+            aria-label="前の日"
+            className="-mx-3 inline-flex h-11 w-11 items-center justify-center"
+          >
+            ←
           </button>
-        )}
+          {/* Tap the date to pick a day. A transparent native date field covers
+              it: iOS opens its picker only for a real, visible-size field. */}
+          <div className="relative rounded focus-within:ring-2 focus-within:ring-neutral-400">
+            <h1 className="flex min-h-11 items-center gap-1 px-3 text-lg font-medium">
+              <span className="underline decoration-neutral-400 decoration-dotted underline-offset-4">{date}</span>
+              <span aria-hidden="true" className="text-xs text-neutral-400">
+                ▾
+              </span>
+            </h1>
+            <input
+              type="date"
+              aria-label="日付を選んで移動"
+              value={date}
+              min={JUMP_DATE_MIN}
+              max={JUMP_DATE_MAX}
+              onClick={(e) => {
+                // Desktop browsers open the picker only from its (hidden) icon.
+                try {
+                  e.currentTarget.showPicker?.()
+                } catch {
+                  // Not allowed here (e.g. already open): the tap still focuses.
+                }
+              }}
+              onChange={(e) => {
+                const v = e.target.value
+                // Ignore a cleared field and half-typed years (desktop typing).
+                if (!isJumpableDate(v) || v === date) return
+                e.currentTarget.blur()
+                onChangeDate(v)
+              }}
+              // text-base (16px): iOS zooms into smaller inputs on focus.
+              className="absolute inset-0 h-full w-full cursor-pointer appearance-none opacity-0 text-base"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => onChangeDate(addDays(date, 1))}
+            aria-label="次の日"
+            className="-mx-3 inline-flex h-11 w-11 items-center justify-center"
+          >
+            →
+          </button>
+        </header>
       </div>
 
-      {topGoals && topGoals.length > 0 && (
-        <MarqueeText
-          text={`今月の目標: ${topGoals.map((g) => g.text).join('　/　')}`}
-          className="text-xs text-neutral-400"
-        />
+      {!loaded ? (
+        <p className="text-sm text-neutral-500">読み込み中...</p>
+      ) : (
+        <>
+          {topGoals && topGoals.length > 0 && (
+            <MarqueeText
+              text={`今月の目標: ${topGoals.map((g) => g.text).join('　/　')}`}
+              className="text-xs text-neutral-400"
+            />
+          )}
+
+          <HighlightInput value={highlight} onChange={setHighlight} />
+
+          <div>
+            <button type="button" onClick={toggleStory} className="text-sm text-neutral-500 underline">
+              {storyOpen ? '− ストーリー日記を閉じる' : '＋ ストーリー日記を書く（任意）'}
+            </button>
+            {storyOpen && (
+              <div className="mt-3">
+                <StorySection
+                  date={date}
+                  value={storyEntries}
+                  onChange={setStoryEntries}
+                  draft={draft}
+                  onDraftChange={updateDraft}
+                  onDraftClose={closeDraft}
+                  onStartNew={startNewDraft}
+                  restored={draftRestored}
+                />
+              </div>
+            )}
+          </div>
+
+          <div>
+            <button
+              type="button"
+              onClick={() => setHealthLogOpen((open) => !open)}
+              className="text-sm text-neutral-500 underline"
+            >
+              {healthLogOpen ? '− 体調ログを閉じる' : '＋ 体調ログを書く（任意）'}
+            </button>
+            {healthLogOpen && (
+              <div className="mt-3">
+                <HealthLogSection
+                  key={date}
+                  value={healthLog}
+                  prevValue={prevHealthLog}
+                  onChange={setHealthLog}
+                  customFlagLabels={customFlagLabels}
+                />
+              </div>
+            )}
+          </div>
+
+          <div>
+            <button
+              type="button"
+              onClick={() => setHabitTrackerOpen((open) => !open)}
+              className="text-sm text-neutral-500 underline"
+            >
+              {habitTrackerOpen ? '− 習慣トラッカーを閉じる' : '＋ 習慣トラッカーを記録する（任意）'}
+            </button>
+            {habitTrackerOpen && (
+              <div className="mt-3">
+                <HabitTrackerSection date={date} />
+              </div>
+            )}
+          </div>
+
+          <p aria-live="polite" className="text-center text-xs text-neutral-400">
+            {saveStatus === 'pending'
+              ? '保存中…'
+              : saveStatus === 'saved'
+                ? '保存済み'
+                : saveStatus === 'synced'
+                  ? '他の端末の更新を反映しました'
+                  : ' '}
+          </p>
+        </>
       )}
-
-      <HighlightInput value={highlight} onChange={setHighlight} />
-
-      <div>
-        <button type="button" onClick={toggleStory} className="text-sm text-neutral-500 underline">
-          {storyOpen ? '− ストーリー日記を閉じる' : '＋ ストーリー日記を書く（任意）'}
-        </button>
-        {storyOpen && (
-          <div className="mt-3">
-            <StorySection
-              date={date}
-              value={storyEntries}
-              onChange={setStoryEntries}
-              draft={draft}
-              onDraftChange={updateDraft}
-              onDraftClose={closeDraft}
-              onStartNew={startNewDraft}
-              restored={draftRestored}
-            />
-          </div>
-        )}
-      </div>
-
-      <div>
-        <button
-          type="button"
-          onClick={() => setHealthLogOpen((open) => !open)}
-          className="text-sm text-neutral-500 underline"
-        >
-          {healthLogOpen ? '− 体調ログを閉じる' : '＋ 体調ログを書く（任意）'}
-        </button>
-        {healthLogOpen && (
-          <div className="mt-3">
-            <HealthLogSection
-              key={date}
-              value={healthLog}
-              prevValue={prevHealthLog}
-              onChange={setHealthLog}
-              customFlagLabels={customFlagLabels}
-            />
-          </div>
-        )}
-      </div>
-
-      <div>
-        <button
-          type="button"
-          onClick={() => setHabitTrackerOpen((open) => !open)}
-          className="text-sm text-neutral-500 underline"
-        >
-          {habitTrackerOpen ? '− 習慣トラッカーを閉じる' : '＋ 習慣トラッカーを記録する（任意）'}
-        </button>
-        {habitTrackerOpen && (
-          <div className="mt-3">
-            <HabitTrackerSection date={date} />
-          </div>
-        )}
-      </div>
-
-      <p aria-live="polite" className="text-center text-xs text-neutral-400">
-        {saveStatus === 'pending'
-          ? '保存中…'
-          : saveStatus === 'saved'
-            ? '保存済み'
-            : saveStatus === 'synced'
-              ? '他の端末の更新を反映しました'
-              : ' '}
-      </p>
     </div>
   )
 }

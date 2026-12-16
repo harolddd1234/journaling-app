@@ -46,6 +46,9 @@ export interface HealthScaleField {
   // The only valid stored values (contiguous integers). Import validation and
   // the monthly summary's min/max are derived from this, never restated.
   options: readonly number[]
+  // No longer entered (2026-12-16): left out of the daily input and the
+  // monthly summary, but kept here so import validation keeps stored values.
+  inputRetired?: true
   // Button text per option, e.g. "3+" for a top-out value. Index-aligned with options.
   labels?: readonly string[]
   hint?: string
@@ -67,11 +70,13 @@ const SCORE_1_TO_5 = [1, 2, 3, 4, 5]
 // (HealthLogSection), the monthly summary and import validation. Labels and
 // order follow the daily input side.
 export const HEALTH_BUTTON_FIELDS: readonly HealthButtonField[] = [
-  { kind: 'scale', key: 'sleepQuality', label: '睡眠の質', options: SCORE_1_TO_5, hint: '1とても悪い〜5とても良い' },
+  // 睡眠の質's scale words live in its 「i」 note (HealthLogSection), not a hint.
+  { kind: 'scale', key: 'sleepQuality', label: '睡眠の質', options: SCORE_1_TO_5 },
   { kind: 'scale', key: 'morningCondition', label: '起床時の体調', options: SCORE_1_TO_5 },
   { kind: 'scale', key: 'motivation', label: 'やる気・意欲', options: SCORE_1_TO_5 },
   { kind: 'scale', key: 'moodScore', label: '1日の満足度', options: SCORE_1_TO_5 },
-  { kind: 'scale', key: 'focusScore', label: '集中力', options: SCORE_1_TO_5 },
+  // 集中力: entered per event in the story diary since 2026-12-16.
+  { kind: 'scale', key: 'focusScore', label: '集中力', options: SCORE_1_TO_5, inputRetired: true },
   { kind: 'scale', key: 'alcoholAmount', label: '飲酒量', options: [0, 1, 2, 3], labels: ['0', '1', '2', '3+'] },
   // 1杯 = カフェイン約100mg(コーヒー浸出液 約60mg/100ml 換算で約170ml)。
   {
@@ -85,8 +90,14 @@ export const HEALTH_BUTTON_FIELDS: readonly HealthButtonField[] = [
   { kind: 'timeBand', key: 'caffeineLastTimeBand', label: '最後の1杯', summaryLabel: '↳最後の1杯', hint: '〜11/〜15/〜18/18〜時' },
 ]
 
+// Every scale field, retired ones included: import validation uses this.
 export const HEALTH_SCALE_FIELDS: readonly HealthScaleField[] = HEALTH_BUTTON_FIELDS.filter(
   (f): f is HealthScaleField => f.kind === 'scale',
+)
+
+// What the daily input and the monthly summary show (retired fields left out).
+export const HEALTH_INPUT_FIELDS: readonly HealthButtonField[] = HEALTH_BUTTON_FIELDS.filter(
+  (f) => !(f.kind === 'scale' && f.inputRetired),
 )
 
 // Boundaries include the start and exclude the end; 0-5時台 counts as 夜.

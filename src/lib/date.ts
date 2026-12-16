@@ -40,6 +40,19 @@ export function addMonths(monthId: string, delta: number): string {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`
 }
 
+// The header's jump-to-date field (2026-12-16) accepts only these: a desktop
+// browser reports half-typed years like 0002-12-16 while the year is typed,
+// and new Date() maps years 0-99 to the 1900s.
+export const JUMP_DATE_MIN = '2000-01-01'
+export const JUMP_DATE_MAX = '2099-12-31'
+
+/** A real YYYY-MM-DD day within JUMP_DATE_MIN..JUMP_DATE_MAX. */
+export function isJumpableDate(v: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false
+  if (v < JUMP_DATE_MIN || v > JUMP_DATE_MAX) return false
+  return addDays(v, 0) === v
+}
+
 export function addDays(dateStr: string, delta: number): string {
   const [year, month, day] = dateStr.split('-').map(Number)
   const d = new Date(year, month - 1, day + delta)

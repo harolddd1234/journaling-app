@@ -17,3 +17,8 @@ export const SLEEP_WAKETIME_THRESHOLD_DEFAULT = '07:00'
 // import can't move it (spec 更新履歴 2026-12-16). Exported in the backup's
 // appSettings row as sleepQualityAnchorsSince. Set to the release date.
 export const SLEEP_QUALITY_ANCHORS_SINCE = '2026-12-16'
+// The day those anchors moved into the 「i」 icon (shown only when opened), so
+// they stopped being visible every day (spec 更新履歴 2026-12-16「日次ページの
+// 見直し」). Same handling as above: exported as sleepQualityAnchorsHiddenSince.
+// Set to the release date.
+export const SLEEP_QUALITY_ANCHORS_HIDDEN_SINCE = '2026-12-16'

@@ -5,7 +5,7 @@ import { EXPORT_TABLE_NAMES } from '@/db/export'
 import { addDays } from '@/lib/date'
 import { normalizeStoryEntries, type StoryNormalizeStats } from '@/lib/storyEntry'
 import { normalizeProgress, optionalText, PROGRESS_DONE } from '@/lib/readingNotes'
-import { isValidTime, validAwakenings, validSleepMinutes } from '@/lib/sleepDiary'
+import { clampSleepMinutes, isValidTime, validAwakenings, validSleepMinutes } from '@/lib/sleepDiary'
 import { isPvtSlot, PVT_PROTOCOL, pvtMaxStimuliOf, summarizeTrials } from '@/lib/pvt'
 import { isStoryTimeSlot } from '@/lib/storyEntry'
 import {
@@ -128,9 +128,11 @@ function optScaleFields(o: Record<string, unknown>): Partial<Record<HealthScaleK
   return out
 }
 
+// activityStartMinutes: clamped into 0..SLEEP_MINUTES_MAX (not dropped like
+// the 4 sleep diary minutes; spec 2026-12-16「日次ページの見直し」).
 function optMinutes(v: unknown): number | undefined {
   if (typeof v !== 'number' || !Number.isFinite(v)) return undefined
-  return Math.min(99, Math.max(0, Math.round(v)))
+  return clampSleepMinutes(v)
 }
 
 function optTime(v: unknown): string | undefined {
@@ -361,7 +363,7 @@ function validateAppSettings(raw: unknown[]): AppSettingsRecord[] {
       lastDailyMessageId: optStringOrUndefined(o.lastDailyMessageId),
       lastDailyMessageDate: optDate(o.lastDailyMessageDate),
       // 反応テストの促し (2026-12-16). The day's dismissals (pvtPromptDismissed)
-      // are not imported, and sleepQualityAnchorsSince is export-only.
+      // are not imported, and sleepQualityAnchorsSince / sleepQualityAnchorsHiddenSince are export-only.
       ...(typeof o.pvtPromptEnabled === 'boolean' ? { pvtPromptEnabled: o.pvtPromptEnabled } : {}),
       ...(typeof o.pvtMaxStimuli === 'number' && Number.isFinite(o.pvtMaxStimuli)
         ? { pvtMaxStimuli: pvtMaxStimuliOf(o.pvtMaxStimuli) }

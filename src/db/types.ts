@@ -148,6 +148,8 @@ export interface AppSettingsRecord {
   pvtPromptDismissed?: PvtPromptDismissed
   // Export-only (the SLEEP_QUALITY_ANCHORS_SINCE constant); never stored.
   sleepQualityAnchorsSince?: string
+  // Export-only (SLEEP_QUALITY_ANCHORS_HIDDEN_SINCE); never stored.
+  sleepQualityAnchorsHiddenSince?: string
   updatedAt: string
 }
 

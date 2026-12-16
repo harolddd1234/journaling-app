@@ -7,7 +7,10 @@ export const SLEEP_DIARY_KEYS = ['inBedTime', 'sleepLatencyMin', 'awakeningsCoun
 
 export const SLEEP_MINUTES_MAX = 600
 export const SLEEP_LATENCY_OPTIONS = [5, 10, 15, 30, 45, 60, 90, 120] as const
-export const WASO_OPTIONS = [0, 5, 15, 30, 60, 90, 120] as const
+// 2026-12-16「日次ページの見直し」: 10 and 45 added; 布団を出るまで
+// (activityStartMinutes) uses the same buttons.
+export const WASO_OPTIONS = [0, 5, 10, 15, 30, 45, 60, 90, 120] as const
+export const ACTIVITY_START_OPTIONS = WASO_OPTIONS
 export const AWAKENINGS_OPTIONS = [0, 1, 2, 3, 4, 5] as const
 export const AWAKENINGS_LABELS = ['0', '1', '2', '3', '4', '5+'] as const
 

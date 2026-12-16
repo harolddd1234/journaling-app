@@ -183,13 +183,26 @@ describe('parseImportText — record validation & normalization', () => {
     expect(res.data.dailyPages[0].caffeineLastTimeBand).toBeUndefined()
   })
 
-  it('clamps activityStartMinutes into 0-99', () => {
+  it('keeps activityStartMinutes up to 600 and clamps beyond it', () => {
     const res = parse(
       envelope({
-        dailyPages: [{ date: '2026-08-01', highlight: '', gratitudeNotes: [], storyEntries: [], activityStartMinutes: 500 }],
+        dailyPages: [
+          { date: '2026-08-01', highlight: '', gratitudeNotes: [], storyEntries: [], activityStartMinutes: 500 },
+          { date: '2026-08-02', highlight: '', gratitudeNotes: [], storyEntries: [], activityStartMinutes: 700 },
+          { date: '2026-08-03', highlight: '', gratitudeNotes: [], storyEntries: [], activityStartMinutes: -5 },
+        ],
       }),
     )
-    expect(res.data.dailyPages[0].activityStartMinutes).toBe(99)
+    expect(res.data.dailyPages.map((p) => p.activityStartMinutes)).toEqual([500, 600, 0])
+  })
+
+  it('keeps a valid focusScore although it is no longer entered on the daily page', () => {
+    const res = parse(
+      envelope({
+        dailyPages: [{ date: '2026-08-01', highlight: '', gratitudeNotes: [], storyEntries: [], focusScore: 3 }],
+      }),
+    )
+    expect(res.data.dailyPages[0].focusScore).toBe(3)
   })
 
   it('normalizes customFlags to five elements and coerces non-booleans', () => {

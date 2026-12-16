@@ -8,7 +8,7 @@ import { dismissPvtPrompt, getAppSettings, updateAppSettings } from './appSettin
 import { fullSelection, parseImportText } from '@/features/importData/importData'
 import { applyImport } from '@/features/importData/applyImport'
 import { PVT_PROTOCOL, summarizeTrials } from '@/lib/pvt'
-import { SLEEP_QUALITY_ANCHORS_SINCE } from '@/lib/constants'
+import { SLEEP_QUALITY_ANCHORS_HIDDEN_SINCE, SLEEP_QUALITY_ANCHORS_SINCE } from '@/lib/constants'
 import { todayStr } from '@/lib/date'
 import type { PvtTrial } from './types'
 
@@ -101,13 +101,18 @@ describe('pvtSessions', () => {
     await dismissPvtPrompt('wake', false)
     const env = await buildExportEnvelope()
     expect(env.schemaVersion).toBe(13)
-    expect(env.data.appSettings[0]).toMatchObject({ sleepQualityAnchorsSince: SLEEP_QUALITY_ANCHORS_SINCE, pvtPromptEnabled: false })
+    expect(env.data.appSettings[0]).toMatchObject({
+      sleepQualityAnchorsSince: SLEEP_QUALITY_ANCHORS_SINCE,
+      sleepQualityAnchorsHiddenSince: SLEEP_QUALITY_ANCHORS_HIDDEN_SINCE,
+      pvtPromptEnabled: false,
+    })
     const json = serializeExportEnvelope(env)
     const parsed = parseImportText(json, json.length, db.verno)
     expect(parsed.counts.pvtSessions).toBe(1)
     expect(parsed.data.pvtSessions[0]).toEqual(stripSyncFields(env.data.pvtSessions[0]))
     // Not stored: the anchors date, and the day's dismissals.
     expect(parsed.data.appSettings[0]).not.toHaveProperty('sleepQualityAnchorsSince')
+    expect(parsed.data.appSettings[0]).not.toHaveProperty('sleepQualityAnchorsHiddenSince')
     expect(parsed.data.appSettings[0]).not.toHaveProperty('pvtPromptDismissed')
     await db.pvtSessions.clear()
     await applyImport({ parsed, selection: fullSelection(), range: null, makeBackup: false })

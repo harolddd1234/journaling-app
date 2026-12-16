@@ -5,7 +5,7 @@ import { getAppSettings } from '@/db/appSettings'
 import { addDays, todayStr } from '@/lib/date'
 import { normalizeCustomFlagLabels } from '@/lib/customFlags'
 import { formatHours, formatHoursDelta, parseTimeToMinutes, sleepDurationMinutes } from '@/lib/sleep'
-import { caffeineTimeBandLabel, HEALTH_BUTTON_FIELDS, type HealthScaleKey } from '@/lib/healthLog'
+import { caffeineTimeBandLabel, HEALTH_INPUT_FIELDS, type HealthScaleKey } from '@/lib/healthLog'
 import type { DailyPageRecord } from '@/db/types'
 
 const DAYS = 7
@@ -14,7 +14,7 @@ const WEEKDAY_LABELS = ['日', '月', '火', '水', '木', '金', '土']
 type SleepMode = 'duration' | 'range'
 type ScoreMode = 'bar' | 'line'
 
-// 行の順序・呼称は日次入力側と共通の HEALTH_BUTTON_FIELDS から作る。min/max は
+// 行の順序・呼称は日次入力側と共通の HEALTH_INPUT_FIELDS から作る(入力を終えた集中力は出さない)。min/max は
 // 各行のスケールを明示するもので、呼び出し漏れによる暗黙のデフォルト値依存
 // （NaN化のリスク）を避けるため scoreHeightPct/scorePoints へ都度渡す
 // （シニアエンジニアレビュー反映）。選択肢から導出し二重定義しない。
@@ -23,7 +23,7 @@ type SummaryRow =
   | { kind: 'scale'; label: string; key: HealthScaleKey; min: number; max: number }
   | { kind: 'timeBand'; label: string }
 
-const SUMMARY_ROWS: SummaryRow[] = HEALTH_BUTTON_FIELDS.map((field) =>
+const SUMMARY_ROWS: SummaryRow[] = HEALTH_INPUT_FIELDS.map((field) =>
   field.kind === 'scale'
     ? {
         kind: 'scale',

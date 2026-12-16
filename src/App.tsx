@@ -60,9 +60,9 @@ function App() {
   const [goalDetailTarget, setGoalDetailTarget] = useState<GoalDetailTarget | null>(null)
   const [initialized, setInitialized] = useState(false)
   // 理想と現状のスケジュール (2026-11-17). scheduleDate uses the 5:00 day
-  // boundary; scheduleReturn is where its 戻る goes back to.
+  // boundary. Opened from the monthly page only (the daily page's link was
+  // removed 2026-12-16), so its 戻る always goes back there.
   const [scheduleDate, setScheduleDate] = useState(scheduleToday())
-  const [scheduleReturn, setScheduleReturn] = useState<'monthly' | 'daily'>('monthly')
   const [patternId, setPatternId] = useState<string | null>(null)
   // 同期のログイン画面 (段階④b). loginResume: a flow remembered across a reload.
   const [loginMode, setLoginMode] = useState<'start' | 'relogin'>('start')
@@ -73,7 +73,8 @@ function App() {
   const [readingSort, setReadingSort] = useState<ReadingSort>('updated')
   const [readingScrollY, setReadingScrollY] = useState(0)
   const [readingNoteId, setReadingNoteId] = useState<string | null>(null)
-  // 反応時間テスト (2026-12-16): where its 戻る / 閉じる goes back to.
+  // 反応時間テスト (2026-12-16): where its 戻る / 閉じる goes back to. 'daily'
+  // is still used by the daily page's prompt banner.
   const [pvtReturn, setPvtReturn] = useState<'monthly' | 'daily'>('monthly')
 
   function openLogin(mode: 'start' | 'relogin') {
@@ -82,12 +83,8 @@ function App() {
     setView('cloudLogin')
   }
 
-  function openSchedule(from: 'monthly' | 'daily', dailyDate?: string) {
-    // From the daily page's *today* (0:00 boundary) open the schedule's today
-    // (5:00 boundary): at 1:00 those differ and the calendar date would be a
-    // future schedule day where actuals can't be entered.
-    setScheduleDate(dailyDate === undefined || dailyDate === todayStr() ? scheduleToday() : dailyDate)
-    setScheduleReturn(from)
+  function openSchedule() {
+    setScheduleDate(scheduleToday())
     setView('schedule')
   }
 
@@ -181,7 +178,7 @@ function App() {
           onChangeMonth={setMonthId}
           onOpenSettings={() => setView('settings')}
           onOpenAppSettings={() => setView('appSettings')}
-          onOpenSchedule={() => openSchedule('monthly')}
+          onOpenSchedule={openSchedule}
           onOpenPvt={() => openPvt('monthly')}
           onOpenReading={() => {
             setReadingTab('list')
@@ -212,8 +209,6 @@ function App() {
           date={date}
           onChangeDate={setDate}
           onOpenMonthly={() => setView('monthly')}
-          onOpenSchedule={() => openSchedule('daily', date)}
-          onOpenPvt={() => openPvt('daily')}
         />
       )}
 
@@ -235,7 +230,7 @@ function App() {
         <ScheduleDayPage
           date={scheduleDate}
           onChangeDate={setScheduleDate}
-          onBack={() => setView(scheduleReturn)}
+          onBack={() => setView('monthly')}
           onOpenPatterns={() => setView('patternList')}
         />
       )}

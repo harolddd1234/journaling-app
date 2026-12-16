@@ -1,6 +1,6 @@
 import { db } from './schema'
 import { stripSyncFields } from './syncFields'
-import { SLEEP_QUALITY_ANCHORS_SINCE } from '@/lib/constants'
+import { SLEEP_QUALITY_ANCHORS_HIDDEN_SINCE, SLEEP_QUALITY_ANCHORS_SINCE } from '@/lib/constants'
 import type {
   AppSettingsRecord,
   DailyPageRecord,
@@ -83,9 +83,13 @@ export async function exportAllData(): Promise<ExportData> {
         all(db.readingNotes.toArray()),
         all(db.pvtSessions.toArray()),
       ])
-    // The 睡眠の質 anchors date is a code constant, never stored (spec
-    // 2026-12-16); the external analysis reads it from the settings row.
-    const appSettings = settingsRows.map((r) => ({ ...r, sleepQualityAnchorsSince: SLEEP_QUALITY_ANCHORS_SINCE }))
+    // The 睡眠の質 anchors dates are code constants, never stored (spec
+    // 2026-12-16); the external analysis reads them from the settings row.
+    const appSettings = settingsRows.map((r) => ({
+      ...r,
+      sleepQualityAnchorsSince: SLEEP_QUALITY_ANCHORS_SINCE,
+      sleepQualityAnchorsHiddenSince: SLEEP_QUALITY_ANCHORS_HIDDEN_SINCE,
+    }))
     return {
       habits,
       monthlyPages,

@@ -24,7 +24,8 @@ interface ScoreInputProps {
   columns?: number
   // false: re-tapping the selected value keeps it (a value is always set).
   allowClear?: boolean
-  // Small control right after the label (e.g. the 睡眠の質 「?」 toggle).
+  // Small control right after the label (e.g. the 睡眠の質 「i」 toggle). Kept
+  // outside the heading so it doesn't become part of the button group's name.
   labelExtra?: ReactNode
 }
 
@@ -47,13 +48,15 @@ export function ScoreInput({
   return (
     <div className="space-y-1">
       <div className="flex items-baseline justify-between gap-2">
-        <h3 id={`${id}-label`} className="text-sm font-medium text-neutral-500">
-          {label}
-          {valueLabel && (
-            <span className="ml-2 font-normal text-neutral-900 dark:text-neutral-100">{valueLabel}</span>
-          )}
+        <div className="flex items-center">
+          <h3 id={`${id}-label`} className="text-sm font-medium text-neutral-500">
+            {label}
+            {valueLabel && (
+              <span className="ml-2 font-normal text-neutral-900 dark:text-neutral-100">{valueLabel}</span>
+            )}
+          </h3>
           {labelExtra}
-        </h3>
+        </div>
         {hint && (
           <span id={`${id}-hint`} className="text-[10px] text-neutral-400">
             {hint}
