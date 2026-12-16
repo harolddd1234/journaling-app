@@ -5,6 +5,9 @@ import { EXPORT_TABLE_NAMES } from '@/db/export'
 import { addDays } from '@/lib/date'
 import { normalizeStoryEntries, type StoryNormalizeStats } from '@/lib/storyEntry'
 import { normalizeProgress, optionalText, PROGRESS_DONE } from '@/lib/readingNotes'
+import { isValidTime, validAwakenings, validSleepMinutes } from '@/lib/sleepDiary'
+import { isPvtSlot, PVT_PROTOCOL, pvtMaxStimuliOf, summarizeTrials } from '@/lib/pvt'
+import { isStoryTimeSlot } from '@/lib/storyEntry'
 import {
   computeFreezes,
   dedupeWeekdays,
@@ -25,6 +28,12 @@ import type {
   HabitResultRecord,
   ImprovementMetric,
   MonthlyPageRecord,
+  PvtDevice,
+  PvtInputType,
+  PvtProtocol,
+  PvtSessionRecord,
+  PvtSummary,
+  PvtTrial,
   ReadingNoteRecord,
   ScheduleDayRecord,
   ScheduleItem,
@@ -250,7 +259,33 @@ function validateMonthlyPage(raw: unknown, i: number): MonthlyPageRecord {
 // storyEntries is checked per element, not by the file's schemaVersion: a
 // pre-v10 app can still write the v10 shape into a backup it stamps 9 (see
 // lib/storyEntry normalizeStoryEntries).
-function validateDailyPage(raw: unknown, i: number, story: StoryNormalizeStats): DailyPageRecord {
+// 睡眠日誌 (2026-12-16): an out-of-range or non-integer value drops just that
+// field (not clamped: a clamp would change its meaning) and is counted.
+function sleepDiaryFields(
+  o: Record<string, unknown>,
+  stats: { sleepDropped: number },
+): Pick<DailyPageRecord, 'inBedTime' | 'sleepLatencyMin' | 'awakeningsCount' | 'wasoMin'> {
+  const take = <T>(key: string, valid: (v: unknown) => T | undefined): T | undefined => {
+    const v = o[key]
+    if (v == null) return undefined
+    const ok = valid(v)
+    if (ok === undefined) stats.sleepDropped++
+    return ok
+  }
+  return {
+    inBedTime: take('inBedTime', (v) => (isValidTime(v) ? v : undefined)),
+    sleepLatencyMin: take('sleepLatencyMin', validSleepMinutes),
+    awakeningsCount: take('awakeningsCount', validAwakenings),
+    wasoMin: take('wasoMin', validSleepMinutes),
+  }
+}
+
+function validateDailyPage(
+  raw: unknown,
+  i: number,
+  story: StoryNormalizeStats,
+  sleep: { sleepDropped: number },
+): DailyPageRecord {
   const o = reqObject(raw, `dailyPages[${i}]`)
   const date = reqNonEmptyString(o.date, `dailyPages[${i}].date`)
   if (!DATE_RE.test(date)) fail(`dailyPages[${i}].date の形式が不正です (${date})`)
@@ -270,6 +305,7 @@ function validateDailyPage(raw: unknown, i: number, story: StoryNormalizeStats):
     bedTime: optTime(o.bedTime),
     wakeTime: optTime(o.wakeTime),
     activityStartMinutes: optMinutes(o.activityStartMinutes),
+    ...sleepDiaryFields(o, sleep),
     updatedAt: optString(o.updatedAt, `dailyPages[${i}].updatedAt`, new Date().toISOString()),
   })
 }
@@ -324,6 +360,12 @@ function validateAppSettings(raw: unknown[]): AppSettingsRecord[] {
       lastExportPromptWeekKey: optStringOrUndefined(o.lastExportPromptWeekKey),
       lastDailyMessageId: optStringOrUndefined(o.lastDailyMessageId),
       lastDailyMessageDate: optDate(o.lastDailyMessageDate),
+      // 反応テストの促し (2026-12-16). The day's dismissals (pvtPromptDismissed)
+      // are not imported, and sleepQualityAnchorsSince is export-only.
+      ...(typeof o.pvtPromptEnabled === 'boolean' ? { pvtPromptEnabled: o.pvtPromptEnabled } : {}),
+      ...(typeof o.pvtMaxStimuli === 'number' && Number.isFinite(o.pvtMaxStimuli)
+        ? { pvtMaxStimuli: pvtMaxStimuliOf(o.pvtMaxStimuli) }
+        : {}),
       updatedAt: optString(o.updatedAt, 'appSettings.updatedAt', new Date().toISOString()),
     },
   ]
@@ -487,6 +529,140 @@ function validateReadingNotes(rows: Record<string, unknown>[], warnings: string[
   return out
 }
 
+// --- 反応時間テスト (2026-12-16) ---------------------------------------------
+
+const PVT_TRIAL_TYPES = ['response', 'falseStart', 'timeout'] as const
+const PVT_INPUTS: readonly PvtInputType[] = ['touch', 'mouse', 'keyboard']
+
+function numOrNull(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null
+}
+
+function validTrial(v: unknown): PvtTrial | null {
+  if (!isPlainObject(v)) return null
+  if (!(PVT_TRIAL_TYPES as readonly unknown[]).includes(v.type)) return null
+  const trial: PvtTrial = {
+    type: v.type as PvtTrial['type'],
+    stimulusAtMs: numOrNull(v.stimulusAtMs),
+    rtMs: numOrNull(v.rtMs),
+    respondedAtMs: numOrNull(v.respondedAtMs),
+    input: PVT_INPUTS.includes(v.input as PvtInputType) ? (v.input as PvtInputType) : null,
+  }
+  // A valid response/timeout must carry its reaction time (the scoring uses it).
+  if ((trial.type === 'response' || trial.type === 'timeout') && trial.rtMs === null) return null
+  return trial
+}
+
+// maxStimuli is kept only when the file has it: sessions from before the
+// count-based test (2026-12-16) stay without it rather than claiming 10.
+function validProtocol(v: unknown): PvtProtocol {
+  const { maxStimuli: _default, ...base } = PVT_PROTOCOL
+  void _default
+  if (!isPlainObject(v)) return base
+  const out = { ...base } as Record<string, unknown>
+  for (const k of [...Object.keys(base), 'maxStimuli'] as (keyof PvtProtocol)[]) {
+    if (k === 'name') continue
+    if (typeof v[k] === 'number' && Number.isFinite(v[k])) out[k] = v[k]
+  }
+  return out as unknown as PvtProtocol
+}
+
+function validDevice(v: unknown): PvtDevice {
+  const o = isPlainObject(v) ? v : {}
+  return {
+    inputType: PVT_INPUTS.includes(o.inputType as PvtInputType) ? (o.inputType as PvtInputType) : 'touch',
+    coarsePointer: optBool(o.coarsePointer, true),
+    platform: typeof o.platform === 'string' ? o.platform : '',
+    userAgent: typeof o.userAgent === 'string' ? o.userAgent : '',
+    appVersion: typeof o.appVersion === 'string' ? o.appVersion : '',
+    timingSource: o.timingSource === 'now' ? 'now' : 'event',
+  }
+}
+
+const PVT_SUMMARY_KEYS: readonly (keyof PvtSummary)[] = [
+  'nStimuli',
+  'nValid',
+  'falseStarts',
+  'lapses355',
+  'lapses500',
+  'medianRtMs',
+  'meanRtMs',
+  'meanSpeed',
+  'slowest10Speed',
+  'fastest10RtMs',
+  'score',
+]
+
+/**
+ * Bad sessions (id, date or startedAt missing/invalid) and duplicate ids are
+ * skipped with a warning. Malformed trials are dropped and the summary is then
+ * recomputed from the rest; otherwise the file's summary is kept as written
+ * (it may come from another scoringVersion).
+ */
+function validatePvtSessions(rows: Record<string, unknown>[], warnings: string[]): PvtSessionRecord[] {
+  const out: PvtSessionRecord[] = []
+  const seen = new Set<string>()
+  let skipped = 0
+  let duplicated = 0
+  let droppedTrials = 0
+  const now = new Date().toISOString()
+  for (const o of rows) {
+    if (
+      !isPlainObject(o) ||
+      typeof o.id !== 'string' ||
+      o.id.trim() === '' ||
+      optDate(o.date) === undefined ||
+      typeof o.startedAt !== 'string' ||
+      Number.isNaN(Date.parse(o.startedAt))
+    ) {
+      skipped++
+      continue
+    }
+    if (seen.has(o.id)) {
+      duplicated++
+      continue
+    }
+    seen.add(o.id)
+    const rawTrials = Array.isArray(o.trials) ? o.trials : []
+    const trials = rawTrials.map(validTrial).filter((t): t is PvtTrial => t !== null)
+    droppedTrials += rawTrials.length - trials.length
+    const protocol = validProtocol(o.protocol)
+    const fileSummary = isPlainObject(o.summary) ? o.summary : null
+    const summaryOk =
+      fileSummary !== null &&
+      trials.length === rawTrials.length &&
+      PVT_SUMMARY_KEYS.every((k) => fileSummary[k] === null || (typeof fileSummary[k] === 'number' && Number.isFinite(fileSummary[k])))
+    const summary = summaryOk
+      ? (Object.fromEntries(PVT_SUMMARY_KEYS.map((k) => [k, fileSummary[k]])) as unknown as PvtSummary)
+      : summarizeTrials(trials, protocol)
+    const sleepiness = o.preSleepiness
+    out.push({
+      id: o.id,
+      date: o.date as string,
+      startedAt: o.startedAt,
+      endedAt: typeof o.endedAt === 'string' ? o.endedAt : o.startedAt,
+      slot: isPvtSlot(o.slot) ? o.slot : null,
+      timeSlot: isStoryTimeSlot(o.timeSlot) ? o.timeSlot : 'other',
+      status: o.status === 'completed' ? 'completed' : 'aborted',
+      abortReason:
+        o.abortReason === 'background' || o.abortReason === 'user' || o.abortReason === 'unknown' ? o.abortReason : null,
+      isPractice: optBool(o.isPractice),
+      excluded: optBool(o.excluded),
+      protocol,
+      device: validDevice(o.device),
+      preSleepiness:
+        typeof sleepiness === 'number' && Number.isInteger(sleepiness) && sleepiness >= 1 && sleepiness <= 5 ? sleepiness : null,
+      trials,
+      summary,
+      updatedAt: typeof o.updatedAt === 'string' ? o.updatedAt : now,
+    })
+  }
+  if (skipped > 0) warnings.push(`反応テストの記録 ${skipped} 件を、ID・日付・開始時刻が不正なためスキップしました。`)
+  if (duplicated > 0) warnings.push(`反応テストの記録 ${duplicated} 件を、IDが重複していたためスキップしました。`)
+  if (droppedTrials > 0) warnings.push(`反応テストの試行 ${droppedTrials} 件を、内容が不正なためスキップしました（その回の結果は計算し直します）。`)
+  return out
+}
+
 // --- envelope parsing --------------------------------------------------------
 
 type RawTables = Record<ExportTableName, Record<string, unknown>[]>
@@ -572,7 +748,11 @@ export function parseImportText(
   }
 
   const story: StoryNormalizeStats = { dropped: 0, demoted: 0, reIssuedIds: 0 }
-  const dailyPages = migrated.dailyPages.map((r, i) => validateDailyPage(r, i, story))
+  const sleep = { sleepDropped: 0 }
+  const dailyPages = migrated.dailyPages.map((r, i) => validateDailyPage(r, i, story, sleep))
+  if (sleep.sleepDropped > 0) {
+    warnings.push(`睡眠日誌の値 ${sleep.sleepDropped} 件を、範囲外か形式が不正なため取り込みませんでした。`)
+  }
   if (story.dropped > 0) {
     warnings.push(`ストーリー日記の追記 ${story.dropped} 件を、内容が不正なためスキップしました。`)
   }
@@ -591,6 +771,7 @@ export function parseImportText(
     appSettings: validateAppSettings(migrated.appSettings),
     ...validateSchedule(migrated, root.exportedAt, now, warnings),
     readingNotes: validateReadingNotes(migrated.readingNotes, warnings),
+    pvtSessions: validatePvtSessions(migrated.pvtSessions, warnings),
   }
 
   const counts = Object.fromEntries(
@@ -614,7 +795,12 @@ export type ImportSelection = Record<ExportTableName, boolean>
 // Tables keyed by a plain calendar date and therefore filterable by the range
 // picker. The rest are all-or-nothing per checkbox. Single source of truth
 // (the import view reads this too).
-export const DATE_FILTERABLE_TABLES = ['dailyPages', 'habitResults', 'scheduleDays'] as const satisfies readonly ExportTableName[]
+export const DATE_FILTERABLE_TABLES = [
+  'dailyPages',
+  'habitResults',
+  'scheduleDays',
+  'pvtSessions',
+] as const satisfies readonly ExportTableName[]
 
 export function isDateFilterable(name: ExportTableName): boolean {
   return (DATE_FILTERABLE_TABLES as readonly ExportTableName[]).includes(name)
@@ -634,6 +820,7 @@ function dateKeysOf(data: ExportData): string[] {
     ...data.dailyPages.map((p) => p.date),
     ...data.habitResults.map((r) => r.date),
     ...data.scheduleDays.map((d) => d.date),
+    ...data.pvtSessions.map((s) => s.date),
   ]
 }
 
@@ -674,6 +861,7 @@ export function selectedRows(
     scheduleDays: selection.scheduleDays ? data.scheduleDays.filter((d) => inRange(d.date, range)) : [],
     // Not date-keyed: all or nothing, regardless of the range.
     readingNotes: selection.readingNotes ? data.readingNotes : [],
+    pvtSessions: selection.pvtSessions ? data.pvtSessions.filter((s) => inRange(s.date, range)) : [],
   }
 }
 

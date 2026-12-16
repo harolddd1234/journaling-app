@@ -8,12 +8,13 @@ import type {
   HabitResultRecord,
   ImportSnapshotRecord,
   MonthlyPageRecord,
+  PvtSessionRecord,
   ReadingNoteRecord,
   ScheduleDayRecord,
   SchedulePatternRecord,
 } from './types'
 import { HABIT_LIMIT_DEFAULT, IMPROVEMENT_METRICS_LIMIT_DEFAULT } from '@/lib/constants'
-import { fillAppSettings, fillDailyPage, fillMonthlyPage, fillReadingNote, fillScheduleDay } from './readDefaults'
+import { fillAppSettings, fillDailyPage, fillMonthlyPage, fillPvtSession, fillReadingNote, fillScheduleDay } from './readDefaults'
 
 // Public Dexie Cloud DB URL. Unset (as in stage ② of the rollout, and in
 // tests) means no sync and no network access at all.
@@ -28,6 +29,7 @@ export class JournalDB extends Dexie {
   schedulePatterns!: Table<SchedulePatternRecord, string>
   scheduleDays!: Table<ScheduleDayRecord, string>
   readingNotes!: Table<ReadingNoteRecord, string>
+  pvtSessions!: Table<PvtSessionRecord, string>
   _importSnapshots!: Table<ImportSnapshotRecord, number>
 
   // The name is injectable only so the upgrade test can use its own database.
@@ -245,6 +247,12 @@ export class JournalDB extends Dexie {
     this.version(12).stores({
       readingNotes: 'id',
     })
+    // 反応時間テスト (2026-12-16): another synced table, nothing else (no
+    // .upgrade()). date: the prompt's "taken today" check; startedAt: the
+    // recent-sessions comparison and the list order.
+    this.version(13).stores({
+      pvtSessions: 'id, date, startedAt',
+    })
     // Field-level saves (upsert) can leave a row with only some fields; fill
     // the rest on read (see readDefaults.ts). Hooks are not a schema change.
     this.dailyPages.hook('reading', fillDailyPage)
@@ -252,6 +260,7 @@ export class JournalDB extends Dexie {
     this.scheduleDays.hook('reading', fillScheduleDay)
     this.appSettings.hook('reading', fillAppSettings)
     this.readingNotes.hook('reading', fillReadingNote)
+    this.pvtSessions.hook('reading', fillPvtSession)
   }
 }
 

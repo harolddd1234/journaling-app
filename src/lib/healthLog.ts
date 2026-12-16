@@ -18,6 +18,11 @@ export const HEALTH_LOG_KEYS = [
   'bedTime',
   'wakeTime',
   'activityStartMinutes',
+  // 睡眠日誌（詳細）(2026-12-16). Not prefilled from yesterday.
+  'inBedTime',
+  'sleepLatencyMin',
+  'awakeningsCount',
+  'wasoMin',
 ] as const satisfies readonly (keyof HealthLogFields)[]
 
 export type HealthLogKey = (typeof HEALTH_LOG_KEYS)[number]
@@ -62,7 +67,7 @@ const SCORE_1_TO_5 = [1, 2, 3, 4, 5]
 // (HealthLogSection), the monthly summary and import validation. Labels and
 // order follow the daily input side.
 export const HEALTH_BUTTON_FIELDS: readonly HealthButtonField[] = [
-  { kind: 'scale', key: 'sleepQuality', label: '睡眠の質', options: SCORE_1_TO_5 },
+  { kind: 'scale', key: 'sleepQuality', label: '睡眠の質', options: SCORE_1_TO_5, hint: '1とても悪い〜5とても良い' },
   { kind: 'scale', key: 'morningCondition', label: '起床時の体調', options: SCORE_1_TO_5 },
   { kind: 'scale', key: 'motivation', label: 'やる気・意欲', options: SCORE_1_TO_5 },
   { kind: 'scale', key: 'moodScore', label: '1日の満足度', options: SCORE_1_TO_5 },

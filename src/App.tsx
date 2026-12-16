@@ -25,6 +25,12 @@ import { ReadingNotesPage, type ReadingTab } from '@/features/reading/ReadingNot
 import { ReadingNoteEditPage } from '@/features/reading/ReadingNoteEditPage'
 import type { ReadingSort } from '@/lib/readingNotes'
 import { scheduleToday } from '@/lib/schedule'
+import { recoverPvtDraft } from '@/db/pvtSessions'
+import { PvtPage } from '@/features/pvt/PvtPage'
+import { PvtListPage } from '@/features/pvt/PvtListPage'
+import { PvtPromptBanner, PvtPromptModal } from '@/features/pvt/PvtPrompt'
+import { usePvtPrompt } from '@/features/pvt/usePvtPrompt'
+import { pvtMaxStimuliOf } from '@/lib/pvt'
 
 type View =
   | 'monthly'
@@ -39,6 +45,8 @@ type View =
   | 'cloudLogin'
   | 'reading'
   | 'readingEdit'
+  | 'pvt'
+  | 'pvtList'
 
 interface GoalDetailTarget {
   monthId: string
@@ -65,6 +73,8 @@ function App() {
   const [readingSort, setReadingSort] = useState<ReadingSort>('updated')
   const [readingScrollY, setReadingScrollY] = useState(0)
   const [readingNoteId, setReadingNoteId] = useState<string | null>(null)
+  // 反応時間テスト (2026-12-16): where its 戻る / 閉じる goes back to.
+  const [pvtReturn, setPvtReturn] = useState<'monthly' | 'daily'>('monthly')
 
   function openLogin(mode: 'start' | 'relogin') {
     setLoginMode(mode)
@@ -79,6 +89,12 @@ function App() {
     setScheduleDate(dailyDate === undefined || dailyDate === todayStr() ? scheduleToday() : dailyDate)
     setScheduleReturn(from)
     setView('schedule')
+  }
+
+  function openPvt(from: 'monthly' | 'daily') {
+    setPvtReturn(from)
+    window.scrollTo(0, 0)
+    setView('pvt')
   }
 
   const appSettings = useLiveQuery(() => getAppSettings(), [])
@@ -97,6 +113,16 @@ function App() {
     if (appSettings === undefined || autoCreatePaused) return
     void ensureHabitsSeeded(appSettings.habitTrackerLimit)
   }, [appSettings, autoCreatePaused])
+
+  // A reaction test cut off before its save (iOS froze the page) is saved as
+  // aborted from its localStorage draft (2026-12-16).
+  useEffect(() => {
+    void recoverPvtDraft()
+  }, [])
+  const pvtSlot = usePvtPrompt(appSettings, autoCreatePaused)
+  const pvtCount = pvtMaxStimuliOf(appSettings?.pvtMaxStimuli)
+  const exportPromptOpen =
+    view === 'monthly' && appSettings !== undefined && !autoCreatePaused && shouldPromptWeeklyExport(appSettings)
 
   // First launch only: if today has no highlight yet, open straight into
   // writing it instead of landing on the monthly overview.
@@ -130,13 +156,13 @@ function App() {
           戻ったタイミングで出し、書き足し分を含めてエクスポートさせる。
           showModal()中は背後がinertでviewは変わらないが、仮に表示中にviewが
           外れた場合もclose()→onCloseで表示済み扱いになる点に注意。 */}
-      <ExportReminderModal
-        open={
-          view === 'monthly' &&
-          appSettings !== undefined &&
-          !autoCreatePaused &&
-          shouldPromptWeeklyExport(appSettings)
-        }
+      <ExportReminderModal open={exportPromptOpen} />
+
+      {/* 反応テストの促し (2026-12-16): one dialog at a time, the export first. */}
+      <PvtPromptModal
+        slot={view === 'monthly' && !exportPromptOpen ? pvtSlot : null}
+        count={pvtCount}
+        onTake={() => openPvt('monthly')}
       />
 
       {/* 同期が止まったときの帯 (段階④)。ログイン画面では出さない。 */}
@@ -156,6 +182,7 @@ function App() {
           onOpenSettings={() => setView('settings')}
           onOpenAppSettings={() => setView('appSettings')}
           onOpenSchedule={() => openSchedule('monthly')}
+          onOpenPvt={() => openPvt('monthly')}
           onOpenReading={() => {
             setReadingTab('list')
             setReadingScrollY(0)
@@ -176,12 +203,17 @@ function App() {
         />
       )}
 
+      {view === 'daily' && date === todayStr() && (
+        <PvtPromptBanner slot={pvtSlot} count={pvtCount} onTake={() => openPvt('daily')} />
+      )}
+
       {view === 'daily' && (
         <DailyPage
           date={date}
           onChangeDate={setDate}
           onOpenMonthly={() => setView('monthly')}
           onOpenSchedule={() => openSchedule('daily', date)}
+          onOpenPvt={() => openPvt('daily')}
         />
       )}
 
@@ -251,6 +283,10 @@ function App() {
       {view === 'readingEdit' && (
         <ReadingNoteEditPage key={readingNoteId ?? 'new'} noteId={readingNoteId} onBack={() => setView('reading')} />
       )}
+
+      {view === 'pvt' && <PvtPage onBack={() => setView(pvtReturn)} onOpenList={() => setView('pvtList')} />}
+
+      {view === 'pvtList' && <PvtListPage onBack={() => setView('pvt')} />}
 
       {view === 'goalDetail' && goalDetailTarget && (
         <GoalDetailPage

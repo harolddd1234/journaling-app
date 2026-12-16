@@ -5,3 +5,7 @@ interface ImportMetaEnv {
   // production environment; unset means the app runs without sync.
   readonly VITE_DEXIE_CLOUD_URL?: string
 }
+
+// Short commit of the build (Vercel), 'dev' locally. Stored with each
+// reaction-test session (device.appVersion).
+declare const __APP_VERSION__: string

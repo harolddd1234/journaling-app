@@ -17,6 +17,7 @@ import {
   SLEEP_WAKETIME_THRESHOLD_DEFAULT,
 } from '@/lib/constants'
 import { normalizeCustomFlagLabels } from '@/lib/customFlags'
+import { PVT_MAX_STIMULI_OPTIONS, pvtMaxStimuliOf } from '@/lib/pvt'
 import { formatHours, parseTimeToMinutes, sleepDurationMinutes } from '@/lib/sleep'
 import type { CustomFlagLabel } from '@/db/types'
 import { SyncSection } from './SyncSection'
@@ -155,6 +156,47 @@ export function AppSettingsForm({ onBack, onOpenImport, onOpenLogin }: AppSettin
         <p className="text-xs text-neutral-400">
           月次サマリーの表示範囲は20:00〜翌10:00です。範囲外の時刻を設定すると、閾値の目印は表示されません
         </p>
+      </section>
+
+      {/* 反応時間テスト (2026-12-16) */}
+      <section className="space-y-2">
+        <h2 className="text-sm font-semibold text-neutral-700 dark:text-neutral-300">反応テスト</h2>
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={appSettings?.pvtPromptEnabled !== false}
+            onChange={(e) => void updateAppSettings({ pvtPromptEnabled: e.target.checked })}
+          />
+          反応テストの促しを出す
+        </label>
+        <p className="text-xs text-neutral-400">
+          スマホで、起床後・午後一・夕方以降にまだ受けていなければ知らせます。調子が悪い時期はオフにしてください
+        </p>
+        <div className="space-y-1 pt-2">
+          <p className="text-sm">1回のテストの回数</p>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="1回のテストの回数">
+            {PVT_MAX_STIMULI_OPTIONS.map((n) => {
+              const selected = appSettings !== undefined && pvtMaxStimuliOf(appSettings.pvtMaxStimuli) === n
+              return (
+                <button
+                  key={n}
+                  type="button"
+                  aria-pressed={selected}
+                  disabled={appSettings === undefined}
+                  onClick={() => void updateAppSettings({ pvtMaxStimuli: n })}
+                  className={`min-w-11 rounded border px-3 py-2 text-sm tabular-nums ${
+                    selected
+                      ? 'border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-neutral-900'
+                      : 'border-neutral-300 dark:border-neutral-700'
+                  }`}
+                >
+                  {n}
+                </button>
+              )
+            })}
+          </div>
+          <p className="text-xs text-neutral-400">既定は10回。数字（反応した回と30秒反応しなかった回）がこの回数出たら終わります</p>
+        </div>
       </section>
 
       <SyncSection onOpenLogin={onOpenLogin} />

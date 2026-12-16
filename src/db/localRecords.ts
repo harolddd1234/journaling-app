@@ -35,7 +35,7 @@ function habitHasContent(h: HabitRecord): boolean {
  */
 export async function summarizeLocalRecords(): Promise<LocalRecordsSummary> {
   return db.transaction('r', exportTables(), async () => {
-    const [dailyCount, lastDaily, monthly, results, patterns, days, readingNotes, habits, settingsRow] =
+    const [dailyCount, lastDaily, monthly, results, patterns, days, readingNotes, pvtSessions, habits, settingsRow] =
       await Promise.all([
         db.dailyPages.count(),
         db.dailyPages.orderBy('date').last(),
@@ -44,6 +44,7 @@ export async function summarizeLocalRecords(): Promise<LocalRecordsSummary> {
         db.schedulePatterns.count(),
         db.scheduleDays.count(),
         db.readingNotes.count(),
+        db.pvtSessions.count(),
         db.habits.toArray(),
         db.appSettings.get('app'),
       ])
@@ -55,6 +56,7 @@ export async function summarizeLocalRecords(): Promise<LocalRecordsSummary> {
         s.improvementMetricsLimit !== IMPROVEMENT_METRICS_LIMIT_DEFAULT ||
         s.sleepBedTimeThreshold !== SLEEP_BEDTIME_THRESHOLD_DEFAULT ||
         s.sleepWakeTimeThreshold !== SLEEP_WAKETIME_THRESHOLD_DEFAULT ||
+        s.pvtPromptEnabled === false ||
         !sameValue(s.customFlagLabels, normalizeCustomFlagLabels(undefined))
     }
     const hasOtherRecords =
@@ -63,6 +65,7 @@ export async function summarizeLocalRecords(): Promise<LocalRecordsSummary> {
       patterns > 0 ||
       days > 0 ||
       readingNotes > 0 ||
+      pvtSessions > 0 ||
       habits.some(habitHasContent) ||
       settingsChanged
     return {

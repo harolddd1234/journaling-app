@@ -12,7 +12,8 @@ import { currentWeekKey } from '@/lib/week'
 import { todayStr } from '@/lib/date'
 import { DAILY_MESSAGES } from '@/lib/dailyMessages'
 import { pickDailyMessage } from '@/lib/dailyMessageSelection'
-import type { AppSettingsRecord, CustomFlagLabel } from './types'
+import type { AppSettingsRecord, CustomFlagLabel, PvtSlot } from './types'
+import { nextDismissed, pvtMaxStimuliOf } from '@/lib/pvt'
 import { checkAutoCreatePaused, joiningBlocksWrites } from './syncGate'
 
 const SETTINGS_ID = 'app' as const
@@ -41,6 +42,7 @@ export async function getAppSettings(): Promise<AppSettingsRecord> {
     habitTrackerLimit: clamp(record.habitTrackerLimit, HABIT_LIMIT_MAX),
     improvementMetricsLimit: clamp(record.improvementMetricsLimit, IMPROVEMENT_METRICS_LIMIT_MAX),
     customFlagLabels: normalizeCustomFlagLabels(record.customFlagLabels),
+    ...(record.pvtMaxStimuli !== undefined ? { pvtMaxStimuli: pvtMaxStimuliOf(record.pvtMaxStimuli) } : {}),
   }
 }
 
@@ -56,6 +58,7 @@ export async function updateAppSettings(
   if (patch.improvementMetricsLimit !== undefined) {
     changes.improvementMetricsLimit = clamp(patch.improvementMetricsLimit, IMPROVEMENT_METRICS_LIMIT_MAX)
   }
+  if (patch.pvtMaxStimuli !== undefined) changes.pvtMaxStimuli = pvtMaxStimuliOf(patch.pvtMaxStimuli)
   await db.appSettings.upsert(SETTINGS_ID, changes)
 }
 
@@ -94,6 +97,16 @@ export async function ensureDailyMessageForToday(): Promise<void> {
     if (settings.lastDailyMessageDate === today) return
     const picked = pickDailyMessage(today, DAILY_MESSAGES, settings.lastDailyMessageId)
     await updateAppSettings({ lastDailyMessageId: picked.id, lastDailyMessageDate: today })
+  })
+}
+
+// 反応テストの促し (2026-12-16): closing the prompt for `slot` in any way
+// (allDay = 今日はもう出さない). The whole object is one field.
+export async function dismissPvtPrompt(slot: PvtSlot, allDay: boolean): Promise<void> {
+  await db.transaction('rw', db.appSettings, async () => {
+    if (joiningBlocksWrites()) return
+    const settings = await getAppSettings()
+    await updateAppSettings({ pvtPromptDismissed: nextDismissed(settings.pvtPromptDismissed, todayStr(), slot, allDay) })
   })
 }
 

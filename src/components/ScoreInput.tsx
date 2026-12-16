@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useId, type ReactNode } from 'react'
 
 interface ScoreInputProps {
   label: string
@@ -24,6 +24,8 @@ interface ScoreInputProps {
   columns?: number
   // false: re-tapping the selected value keeps it (a value is always set).
   allowClear?: boolean
+  // Small control right after the label (e.g. the 睡眠の質 「?」 toggle).
+  labelExtra?: ReactNode
 }
 
 const DEFAULT_SCORES = Array.from({ length: 5 }, (_, i) => i + 1)
@@ -39,6 +41,7 @@ export function ScoreInput({
   valueLabel,
   columns,
   allowClear = true,
+  labelExtra,
 }: ScoreInputProps) {
   const id = useId()
   return (
@@ -49,6 +52,7 @@ export function ScoreInput({
           {valueLabel && (
             <span className="ml-2 font-normal text-neutral-900 dark:text-neutral-100">{valueLabel}</span>
           )}
+          {labelExtra}
         </h3>
         {hint && (
           <span id={`${id}-hint`} className="text-[10px] text-neutral-400">

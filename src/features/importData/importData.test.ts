@@ -407,6 +407,7 @@ describe('selection & range helpers', () => {
     schedulePatterns: [],
     scheduleDays: [],
     readingNotes: [{ id: 'n1', title: '本', progress: 10, createdAt: '', updatedAt: '' }],
+    pvtSessions: [],
   }
 
   it('availableDateBounds spans dailyPages + habitResults', () => {
@@ -468,5 +469,43 @@ describe('parseImportText — readingNotes (2026-12-14)', () => {
     const rows = selectedRows(parsed.data, fullSelection(), { start: '2030-01-01', end: '2030-01-02' })
     expect(rows.readingNotes).toHaveLength(1)
     expect(selectedRows(parsed.data, { ...fullSelection(), readingNotes: false }, null).readingNotes).toEqual([])
+  })
+})
+
+describe('parseImportText — reaction test count (2026-12-16)', () => {
+  const row = (over: Record<string, unknown>) => ({
+    id: 'p',
+    date: '2026-12-16',
+    startedAt: '2026-12-16T09:00:00.000+09:00',
+    status: 'aborted',
+    ...over,
+  })
+
+  it('keeps abortReason user and maxStimuli only when the file has it', () => {
+    const res = parse(
+      envelope({
+        pvtSessions: [
+          row({ id: 'a', abortReason: 'user', protocol: { durationSec: 180, maxStimuli: 20 } }),
+          row({ id: 'b', abortReason: 'bogus', protocol: { durationSec: 180 } }),
+          row({ id: 'c' }),
+        ],
+      }),
+    )
+    const [a, b, c] = res.data.pvtSessions
+    expect(a.abortReason).toBe('user')
+    expect(a.protocol.maxStimuli).toBe(20)
+    expect(b.abortReason).toBeNull()
+    expect(b.protocol).not.toHaveProperty('maxStimuli')
+    expect(c.protocol).not.toHaveProperty('maxStimuli')
+    expect(c.protocol.durationSec).toBe(180)
+  })
+
+  it('rounds the count setting to 5-30 and drops a non-number', () => {
+    const settings = (v: unknown) =>
+      parse(envelope({ appSettings: [{ id: 'app', pvtMaxStimuli: v }] })).data.appSettings[0]
+    expect(settings(3).pvtMaxStimuli).toBe(5)
+    expect(settings(31).pvtMaxStimuli).toBe(30)
+    expect(settings(12.4).pvtMaxStimuli).toBe(12)
+    expect(settings('20')).not.toHaveProperty('pvtMaxStimuli')
   })
 })

@@ -53,7 +53,7 @@ describe('clearSyncedTables', () => {
     await updateAppSettings({ habitTrackerLimit: 3 })
     await saveBackup({ download: false })
     await clearSyncedTables()
-    for (const name of ['habits', 'monthlyPages', 'dailyPages', 'habitResults', 'appSettings', 'schedulePatterns', 'scheduleDays', 'readingNotes']) {
+    for (const name of ['habits', 'monthlyPages', 'dailyPages', 'habitResults', 'appSettings', 'schedulePatterns', 'scheduleDays', 'readingNotes', 'pvtSessions']) {
       expect(await db.table(name).count()).toBe(0)
     }
     expect(await db._importSnapshots.count()).toBe(1)

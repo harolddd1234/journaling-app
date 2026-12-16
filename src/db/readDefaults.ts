@@ -65,3 +65,18 @@ export function fillAppSettings<T>(row: T): T {
 export function fillReadingNote<T>(row: T): T {
   return fill(row, () => ({ title: '', progress: 10, createdAt: '', updatedAt: '' }))
 }
+
+// 反応時間テスト: rows are created whole (add); later writes touch only
+// isPractice/excluded. This guards odd rows (e.g. a partial row from elsewhere).
+export function fillPvtSession<T>(row: T): T {
+  return fill(row, () => ({
+    status: 'aborted',
+    abortReason: null,
+    isPractice: false,
+    excluded: false,
+    slot: null,
+    preSleepiness: null,
+    trials: [],
+    updatedAt: '',
+  }))
+}

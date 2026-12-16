@@ -56,7 +56,16 @@ export interface HealthLogFields {
   customFlags?: (boolean | null)[]
   bedTime?: string
   wakeTime?: string
+  // 目覚め→布団を出るまでの分 (user-confirmed meaning, 2026-12-16).
   activityStartMinutes?: number
+  // 睡眠日誌（詳細）(2026-12-16). All optional; not entered = key absent, and
+  // 0 is a real answer. The last awakening is wakeTime and leaving bed is
+  // wakeTime + activityStartMinutes, so there are no fields for those.
+  inBedTime?: string
+  sleepLatencyMin?: number
+  // 0-5; 5 means 「5回以上」.
+  awakeningsCount?: number
+  wasoMin?: number
 }
 
 // The daily page's in-memory editing state: every key present (undefined =
@@ -131,6 +140,97 @@ export interface AppSettingsRecord {
   lastExportPromptWeekKey?: string
   lastDailyMessageId?: string
   lastDailyMessageDate?: string
+  // 反応時間テストの促し (2026-12-16). Unset = on.
+  pvtPromptEnabled?: boolean
+  // 反応テスト1回の回数 (5-30, absent = 10). Read through pvtMaxStimuliOf.
+  pvtMaxStimuli?: number
+  // Prompts closed on `date` (ignored on any other day). Written whole.
+  pvtPromptDismissed?: PvtPromptDismissed
+  // Export-only (the SLEEP_QUALITY_ANCHORS_SINCE constant); never stored.
+  sleepQualityAnchorsSince?: string
+  updatedAt: string
+}
+
+// --- 反応時間テスト PVT-B (2026-12-16, DB version 13) -----------------------
+
+// 回: wake 5:00-11:59 / midday 12:00-17:59 / evening 18:00-23:59.
+export type PvtSlot = 'wake' | 'midday' | 'evening'
+
+export interface PvtPromptDismissed {
+  date: string
+  slots: PvtSlot[]
+  allDay: boolean
+}
+
+export type PvtInputType = 'touch' | 'mouse' | 'keyboard'
+
+export interface PvtProtocol {
+  name: 'PVT-B'
+  durationSec: number
+  feedbackMs: number
+  waitMinMs: number
+  waitMaxMs: number
+  falseStartWaitMinMs: number
+  falseStartWaitMaxMs: number
+  lapseThresholdMs: number
+  falseStartThresholdMs: number
+  timeoutMs: number
+  scoringVersion: number
+  // The count it ends at (5-30; 2026-12-16 回数制). Absent on sessions taken
+  // before that change (3-minute test); left absent, never filled in.
+  maxStimuli?: number
+}
+
+// Times are ms since the test started (end of the countdown).
+export interface PvtTrial {
+  type: 'response' | 'falseStart' | 'timeout'
+  stimulusAtMs: number | null
+  rtMs: number | null
+  respondedAtMs: number | null
+  input: PvtInputType | null
+}
+
+export interface PvtSummary {
+  nStimuli: number
+  nValid: number
+  falseStarts: number
+  lapses355: number
+  lapses500: number
+  medianRtMs: number | null
+  meanRtMs: number | null
+  meanSpeed: number | null
+  slowest10Speed: number | null
+  fastest10RtMs: number | null
+  score: number | null
+}
+
+export interface PvtDevice {
+  inputType: PvtInputType
+  coarsePointer: boolean
+  platform: string
+  userAgent: string
+  appVersion: string
+  timingSource: 'event' | 'now'
+}
+
+export interface PvtSessionRecord {
+  id: string
+  // Device calendar date (0:00 boundary) the test started.
+  date: string
+  // ISO 8601 with the device's offset, e.g. 2026-12-16T09:12:03.120+09:00.
+  startedAt: string
+  endedAt: string
+  slot: PvtSlot | null
+  timeSlot: StoryTimeSlot
+  status: 'completed' | 'aborted'
+  abortReason: 'background' | 'user' | 'unknown' | null
+  isPractice: boolean
+  excluded: boolean
+  protocol: PvtProtocol
+  device: PvtDevice
+  preSleepiness: number | null
+  trials: PvtTrial[]
+  summary: PvtSummary
   updatedAt: string
 }
 

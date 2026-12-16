@@ -28,9 +28,11 @@ export default defineConfig(({ command, mode }) => {
 
   return {
     // The rollback switch: embed an empty URL so the app runs without sync.
-    define: syncOff
-      ? { 'import.meta.env.VITE_DEXIE_CLOUD_URL': JSON.stringify(effectiveCloudUrl(env)) }
-      : {},
+    define: {
+      // Stored with each reaction-test session (2026-12-16).
+      __APP_VERSION__: JSON.stringify((env.VERCEL_GIT_COMMIT_SHA ?? '').slice(0, 7) || 'dev'),
+      ...(syncOff ? { 'import.meta.env.VITE_DEXIE_CLOUD_URL': JSON.stringify(effectiveCloudUrl(env)) } : {}),
+    },
     plugins: [
       react(),
       VitePWA({

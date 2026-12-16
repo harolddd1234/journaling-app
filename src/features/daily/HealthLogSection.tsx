@@ -1,9 +1,11 @@
-import { memo } from 'react'
+import { memo, useState } from 'react'
 import type { CustomFlagLabel, HealthLog } from '@/db/types'
 import { ScoreInput } from '@/components/ScoreInput'
 import { applyCaffeineRules, HEALTH_BUTTON_FIELDS } from '@/lib/healthLog'
+import { SLEEP_QUALITY_NOTE, SLEEP_QUALITY_WORDS } from '@/lib/sleepDiary'
 import { TimeBandInput } from './TimeBandInput'
 import { YesNoInput } from './YesNoInput'
+import { SleepDiarySection } from './SleepDiarySection'
 
 interface HealthLogSectionProps {
   value: HealthLog
@@ -29,6 +31,9 @@ export const HealthLogSection = memo(function HealthLogSection({
   function patch(partial: Partial<HealthLog>) {
     onChange(applyCaffeineRules({ ...value, ...partial }))
   }
+
+  // 睡眠の質の「?」 (2026-12-16): the longer note opens only on demand.
+  const [sleepNoteOpen, setSleepNoteOpen] = useState(false)
 
   // Stored empty slots are null (v11); YesNoInput speaks undefined for
   // "not entered", so convert at this boundary in both directions.
@@ -67,6 +72,8 @@ export const HealthLogSection = memo(function HealthLogSection({
         </div>
       </div>
 
+      <SleepDiarySection value={value} patch={patch} />
+
       <div className="space-y-1">
         <label htmlFor="activityStartMinutes" className="text-sm font-medium text-neutral-500">
           行動開始までに要した時間
@@ -89,7 +96,8 @@ export const HealthLogSection = memo(function HealthLogSection({
               if (Number.isNaN(n)) return
               patch({ activityStartMinutes: clampMinutes(n) })
             }}
-            className="w-20 rounded border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
+            // text-base (16px): iOS zooms into smaller inputs on focus.
+            className="w-20 rounded border border-neutral-300 px-3 py-2 text-base dark:border-neutral-700 dark:bg-neutral-900"
           />
           <span className="text-sm text-neutral-500">分</span>
         </div>
@@ -97,16 +105,36 @@ export const HealthLogSection = memo(function HealthLogSection({
 
       {HEALTH_BUTTON_FIELDS.map((field) =>
         field.kind === 'scale' ? (
-          <ScoreInput
-            key={field.key}
-            label={field.label}
-            hint={field.hint}
-            value={value[field.key]}
-            prevValue={prevValue?.[field.key]}
-            onChange={(v) => patch({ [field.key]: v })}
-            options={field.options}
-            labels={field.labels}
-          />
+          <div key={field.key}>
+            <ScoreInput
+              label={field.label}
+              hint={field.hint}
+              value={value[field.key]}
+              prevValue={prevValue?.[field.key]}
+              onChange={(v) => patch({ [field.key]: v })}
+              options={field.options}
+              labels={field.labels}
+              {...(field.key === 'sleepQuality'
+                ? {
+                    valueLabel: value.sleepQuality === undefined ? undefined : SLEEP_QUALITY_WORDS[value.sleepQuality],
+                    labelExtra: (
+                      <button
+                        type="button"
+                        aria-label="睡眠の質の評価のしかた"
+                        aria-expanded={sleepNoteOpen}
+                        onClick={() => setSleepNoteOpen((o) => !o)}
+                        className="-my-2 ml-1 px-2 py-2 font-normal text-neutral-400"
+                      >
+                        ?
+                      </button>
+                    ),
+                  }
+                : {})}
+            />
+            {field.key === 'sleepQuality' && sleepNoteOpen && (
+              <p className="mt-1 text-xs text-neutral-500">{SLEEP_QUALITY_NOTE}</p>
+            )}
+          </div>
         ) : // 0杯の日は時間帯を聞かない(選択済みの値は applyCaffeineRules が解除する)。
         value.caffeineAmount === 0 ? null : (
           <TimeBandInput

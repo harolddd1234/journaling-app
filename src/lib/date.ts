@@ -10,6 +10,16 @@ export function todayStr(): string {
   return toDateStr(new Date())
 }
 
+/** ISO 8601 in the device's local time with its offset, e.g. 2026-12-16T09:12:03.120+09:00. */
+export function toLocalIso(d: Date): string {
+  const off = -d.getTimezoneOffset()
+  const sign = off >= 0 ? '+' : '-'
+  const abs = Math.abs(off)
+  const ms = String(d.getMilliseconds()).padStart(3, '0')
+  const time = `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}.${ms}`
+  return `${toDateStr(d)}T${time}${sign}${pad2(Math.floor(abs / 60))}:${pad2(abs % 60)}`
+}
+
 export function toMonthId(dateStr: string): string {
   return dateStr.slice(0, 7)
 }

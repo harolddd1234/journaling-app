@@ -110,7 +110,7 @@ describe('reading notes in the shared data paths', () => {
   })
 
   it('the DB is version 12 with a mutation log for the new table', () => {
-    expect(db.verno).toBe(12)
+    expect(db.verno).toBe(13)
     expect(db.tables.map((t) => t.name)).toEqual(expect.arrayContaining(['readingNotes', '$readingNotes_mutations']))
   })
 })

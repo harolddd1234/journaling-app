@@ -5,7 +5,7 @@ import { getDailyPage, saveDailyPage } from '@/db/dailyPages'
 import { registerSaveBusyCheck } from '@/db/cloudRecovery'
 import { getAppSettings } from '@/db/appSettings'
 import { getMonthlyPage } from '@/db/monthlyPages'
-import { addDays, toMonthId } from '@/lib/date'
+import { addDays, todayStr, toMonthId } from '@/lib/date'
 import { normalizeCustomFlagLabels } from '@/lib/customFlags'
 import { initialHealthLog } from '@/lib/healthLog'
 import {
@@ -49,6 +49,8 @@ interface DailyPageProps {
   onChangeDate: (date: string) => void
   onOpenMonthly: () => void
   onOpenSchedule: () => void
+  // 反応時間テスト (2026-12-16): the link shows on today's page only.
+  onOpenPvt: () => void
 }
 
 interface PageState {
@@ -97,7 +99,7 @@ function restorableDraft(date: string, entries: StoryEntry[]): StoryDraft | null
   return entry ? { ...stored, mode: 'edit' } : stored
 }
 
-export function DailyPage({ date, onChangeDate, onOpenMonthly, onOpenSchedule }: DailyPageProps) {
+export function DailyPage({ date, onChangeDate, onOpenMonthly, onOpenSchedule, onOpenPvt }: DailyPageProps) {
   const [loaded, setLoaded] = useState(false)
   const [highlight, setHighlight] = useState('')
   const [storyEntries, setStoryEntries] = useState<StoryEntry[]>([])
@@ -591,6 +593,11 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly, onOpenSchedule }:
         <button type="button" onClick={onOpenSchedule} className="text-sm underline">
           スケジュールへ
         </button>
+        {date === todayStr() && (
+          <button type="button" onClick={onOpenPvt} className="text-sm underline">
+            反応テスト
+          </button>
+        )}
       </div>
 
       {topGoals && topGoals.length > 0 && (
@@ -633,6 +640,7 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly, onOpenSchedule }:
         {healthLogOpen && (
           <div className="mt-3">
             <HealthLogSection
+              key={date}
               value={healthLog}
               prevValue={prevHealthLog}
               onChange={setHealthLog}

@@ -23,6 +23,7 @@ interface MonthlyPageProps {
   onOpenAppSettings: () => void
   onOpenSchedule: () => void
   onOpenReading: () => void
+  onOpenPvt: () => void
   onOpenDaily: () => void
   onOpenDailyDate: (date: string) => void
   onOpenGoalDetail: (goalId: string) => void
@@ -35,6 +36,7 @@ export function MonthlyPage({
   onOpenAppSettings,
   onOpenSchedule,
   onOpenReading,
+  onOpenPvt,
   onOpenDaily,
   onOpenDailyDate,
   onOpenGoalDetail,
@@ -85,6 +87,10 @@ export function MonthlyPage({
         <div className="flex items-center justify-between">
           <WeeklyDots />
           <div className="flex items-center gap-2">
+            {/* 反応時間テスト (2026-12-16) */}
+            <button type="button" onClick={onOpenPvt} aria-label="反応テスト" className="-m-2 p-2 text-neutral-400">
+              ⚡
+            </button>
             {/* 読書メモ (2026-12-14) */}
             <button type="button" onClick={onOpenReading} aria-label="読書メモ" className="-m-2 p-2 text-neutral-400">
               📚

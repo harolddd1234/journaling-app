@@ -45,6 +45,11 @@ describe('saveDailyPage', () => {
         'storyEntries',
         'updatedAt',
         'wakeTime',
+        // 睡眠日誌（詳細）(2026-12-16)
+        'inBedTime',
+        'sleepLatencyMin',
+        'awakeningsCount',
+        'wasoMin',
       ].sort(),
     )
   })

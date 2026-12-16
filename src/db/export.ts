@@ -1,11 +1,13 @@
 import { db } from './schema'
 import { stripSyncFields } from './syncFields'
+import { SLEEP_QUALITY_ANCHORS_SINCE } from '@/lib/constants'
 import type {
   AppSettingsRecord,
   DailyPageRecord,
   HabitRecord,
   HabitResultRecord,
   MonthlyPageRecord,
+  PvtSessionRecord,
   ReadingNoteRecord,
   ScheduleDayRecord,
   SchedulePatternRecord,
@@ -17,6 +19,7 @@ import type {
 // deleted). _importSnapshots is internal bookkeeping, never exported.
 // schedulePatterns/scheduleDays added 2026-11-17 (schemaVersion 9).
 // readingNotes added 2026-12-14 (schemaVersion 12).
+// pvtSessions added 2026-12-16 (schemaVersion 13).
 export const EXPORT_TABLE_NAMES = [
   'habits',
   'monthlyPages',
@@ -26,6 +29,7 @@ export const EXPORT_TABLE_NAMES = [
   'schedulePatterns',
   'scheduleDays',
   'readingNotes',
+  'pvtSessions',
 ] as const
 
 export type ExportTableName = (typeof EXPORT_TABLE_NAMES)[number]
@@ -42,6 +46,7 @@ interface ExportRowTypes {
   schedulePatterns: SchedulePatternRecord
   scheduleDays: ScheduleDayRecord
   readingNotes: ReadingNoteRecord
+  pvtSessions: PvtSessionRecord
 }
 
 export type ExportData = { [K in ExportTableName]: ExportRowTypes[K][] }
@@ -66,7 +71,7 @@ export async function exportAllData(): Promise<ExportData> {
   // Rows are stripped of the cloud-sync bookkeeping fields (see syncFields).
   const all = <T extends object>(rows: Promise<T[]>) => rows.then((r) => r.map(stripSyncFields))
   return db.transaction('r', exportTables(), async () => {
-    const [habits, monthlyPages, dailyPages, habitResults, appSettings, schedulePatterns, scheduleDays, readingNotes] =
+    const [habits, monthlyPages, dailyPages, habitResults, settingsRows, schedulePatterns, scheduleDays, readingNotes, pvtSessions] =
       await Promise.all([
         all(db.habits.toArray()),
         all(db.monthlyPages.toArray()),
@@ -76,8 +81,22 @@ export async function exportAllData(): Promise<ExportData> {
         all(db.schedulePatterns.toArray()),
         all(db.scheduleDays.toArray()),
         all(db.readingNotes.toArray()),
+        all(db.pvtSessions.toArray()),
       ])
-    return { habits, monthlyPages, dailyPages, habitResults, appSettings, schedulePatterns, scheduleDays, readingNotes }
+    // The 睡眠の質 anchors date is a code constant, never stored (spec
+    // 2026-12-16); the external analysis reads it from the settings row.
+    const appSettings = settingsRows.map((r) => ({ ...r, sleepQualityAnchorsSince: SLEEP_QUALITY_ANCHORS_SINCE }))
+    return {
+      habits,
+      monthlyPages,
+      dailyPages,
+      habitResults,
+      appSettings,
+      schedulePatterns,
+      scheduleDays,
+      readingNotes,
+      pvtSessions,
+    }
   })
 }
 

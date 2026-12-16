@@ -36,5 +36,9 @@ export const FULL_DAILY_PAGE: Required<DailyPageRecord> = {
   bedTime: '23:30',
   wakeTime: '07:00',
   activityStartMinutes: 15,
+  inBedTime: '23:10',
+  sleepLatencyMin: 0,
+  awakeningsCount: 2,
+  wasoMin: 30,
   updatedAt: '2026-10-14T12:00:00.000Z',
 }

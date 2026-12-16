@@ -35,7 +35,7 @@ describe('version(10) upgrade: storyEntries string[] -> { id, text }[]', () => {
 
     const db = new JournalDB(name)
     await db.open()
-    expect(db.verno).toBe(12)
+    expect(db.verno).toBe(13)
 
     const p1 = await db.dailyPages.get('2026-11-01')
     expect(p1?.storyEntries.map((e) => e.text)).toEqual(['one', 'two'])
@@ -95,7 +95,7 @@ describe('version(11) upgrade: customFlags empty slots undefined -> null', () =>
 
     const db = new JournalDB(name)
     await db.open()
-    expect(db.verno).toBe(12)
+    expect(db.verno).toBe(13)
     const get = async (date: string) => (await db.dailyPages.get(date))?.customFlags
     expect(await get('2026-11-01')).toEqual([true, null, false, null, null])
     expect(await get('2026-11-02')).toBeUndefined()

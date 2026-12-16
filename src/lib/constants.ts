@@ -12,3 +12,8 @@ export const REMINDER_THRESHOLD_DAYS = 2
 export const CUSTOM_FLAG_COUNT = 5
 export const SLEEP_BEDTIME_THRESHOLD_DEFAULT = '00:00'
 export const SLEEP_WAKETIME_THRESHOLD_DEFAULT = '07:00'
+// The day the 睡眠の質 anchors (1とても悪い〜5とても良い and the 「?」 note)
+// started showing. Fixed in code, not written per device, so two devices or an
+// import can't move it (spec 更新履歴 2026-12-16). Exported in the backup's
+// appSettings row as sleepQualityAnchorsSince. Set to the release date.
+export const SLEEP_QUALITY_ANCHORS_SINCE = '2026-12-16'
