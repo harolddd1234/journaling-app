@@ -28,3 +28,6 @@ dist-ssr
 # Dexie Cloud admin credentials (kept outside the repo; ignored as a safety net)
 dexie-cloud.key
 dexie-cloud.json
+
+# Working notes (contains environment-specific URLs; never commit)
+docs/plan.md
