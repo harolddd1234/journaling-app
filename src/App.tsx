@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { ensureHabitsSeeded } from '@/db/habits'
 import { getAppSettings, shouldPromptWeeklyExport } from '@/db/appSettings'
@@ -31,6 +31,11 @@ import { PvtListPage } from '@/features/pvt/PvtListPage'
 import { PvtPromptBanner, PvtPromptModal } from '@/features/pvt/PvtPrompt'
 import { usePvtPrompt } from '@/features/pvt/usePvtPrompt'
 import { pvtMaxStimuliOf } from '@/lib/pvt'
+import { demoInitialMonthId, IS_DEMO } from '@/lib/demo'
+
+// ポートフォリオ用のデモ版 (2026-12-20): banner + 「このアプリについて」. Only in
+// the demo build; the bundler drops this (and its chunk) from production.
+const DemoFrame = __DEMO__ ? lazy(() => import('@/demo/DemoFrame')) : null
 
 type View =
   | 'monthly'
@@ -55,7 +60,8 @@ interface GoalDetailTarget {
 
 function App() {
   const [view, setView] = useState<View>('monthly')
-  const [monthId, setMonthId] = useState(currentMonthId())
+  // The demo opens on last month early in a month (this month is nearly empty).
+  const [monthId, setMonthId] = useState(() => (IS_DEMO ? demoInitialMonthId(todayStr()) : currentMonthId()))
   const [date, setDate] = useState(todayStr())
   const [goalDetailTarget, setGoalDetailTarget] = useState<GoalDetailTarget | null>(null)
   const [initialized, setInitialized] = useState(false)
@@ -116,9 +122,12 @@ function App() {
   useEffect(() => {
     void recoverPvtDraft()
   }, [])
-  const pvtSlot = usePvtPrompt(appSettings, autoCreatePaused)
+  // The demo shows neither prompt (spec ◎ポートフォリオ用のデモ版).
+  const promptedPvtSlot = usePvtPrompt(appSettings, autoCreatePaused)
+  const pvtSlot = IS_DEMO ? null : promptedPvtSlot
   const pvtCount = pvtMaxStimuliOf(appSettings?.pvtMaxStimuli)
   const exportPromptOpen =
+    !IS_DEMO &&
     view === 'monthly' && appSettings !== undefined && !autoCreatePaused && shouldPromptWeeklyExport(appSettings)
 
   // First launch only: if today has no highlight yet, open straight into
@@ -126,7 +135,8 @@ function App() {
   useEffect(() => {
     void getDailyPage(todayStr()).then((existing) => {
       const todayRecorded = (existing?.highlight ?? '').trim() !== ''
-      if (!todayRecorded) {
+      // The demo starts on the filled-in monthly page and leaves today to the visitor.
+      if (!todayRecorded && !IS_DEMO) {
         setDate(todayStr())
         setView('daily')
       }
@@ -146,7 +156,7 @@ function App() {
     return <p className="p-4 text-sm text-neutral-500">読み込み中...</p>
   }
 
-  return (
+  const page = (
     <div className="mx-auto min-h-svh max-w-md">
       {/* 月次ページ表示中に限定する(2026-10-05)。起動直後は今日未記録だと
           日次ページへ直行するため、月曜に書き忘れを入力してから月次ページへ
@@ -292,6 +302,15 @@ function App() {
       )}
     </div>
   )
+
+  if (DemoFrame) {
+    return (
+      <Suspense fallback={null}>
+        <DemoFrame>{page}</DemoFrame>
+      </Suspense>
+    )
+  }
+  return page
 }
 
 export default App

@@ -9,3 +9,8 @@ interface ImportMetaEnv {
 // Short commit of the build (Vercel), 'dev' locally. Stored with each
 // reaction-test session (device.appVersion).
 declare const __APP_VERSION__: string
+
+// true only in the portfolio demo build (vite --mode demo, 2026-12-20); false
+// in production and in tests (vitest.config.ts). Compared directly where demo
+// code is loaded so the bundler drops it from the production build.
+declare const __DEMO__: boolean

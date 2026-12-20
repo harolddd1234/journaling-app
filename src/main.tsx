@@ -16,14 +16,36 @@ db.on('versionchange', () => {
   return false
 })
 
-// Restarts sync if this device's first sync failed (段階④). No-op without a DB URL.
-installCloudRecovery()
-// Asks the server once per start, so a table added in a new version arrives
-// without waiting for the next write (読書メモ, 2026-12-14). No-op without a DB URL.
-installInitialPull()
+function start() {
+  // Restarts sync if this device's first sync failed (段階④). No-op without a DB URL.
+  installCloudRecovery()
+  // Asks the server once per start, so a table added in a new version arrives
+  // without waiting for the next write (読書メモ, 2026-12-14). No-op without a DB URL.
+  installInitialPull()
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-)
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  )
+}
+
+// ポートフォリオ用のデモ版 (2026-12-20): the fictional data goes in while the DB
+// is created, and the DB is open before the first render, so the app's own
+// start-up writes (habit slots, today's message) see the seeded rows. The
+// branch (and src/demo) is dropped from the production build.
+async function prepareDemo() {
+  try {
+    const { installDemoSeed } = await import('./demo/install')
+    installDemoSeed(db)
+    await db.open()
+  } catch (err) {
+    console.error('[demo] start-up failed', err)
+  }
+}
+
+if (__DEMO__) {
+  void prepareDemo().then(start)
+} else {
+  start()
+}

@@ -14,6 +14,7 @@ import type {
   SchedulePatternRecord,
 } from './types'
 import { HABIT_LIMIT_DEFAULT, IMPROVEMENT_METRICS_LIMIT_DEFAULT } from '@/lib/constants'
+import { dbNameFor, IS_DEMO, PRODUCTION_DB_NAME } from '@/lib/demo'
 import { fillAppSettings, fillDailyPage, fillMonthlyPage, fillPvtSession, fillReadingNote, fillScheduleDay } from './readDefaults'
 
 // Public Dexie Cloud DB URL. Unset (as in stage ② of the rollout, and in
@@ -33,7 +34,7 @@ export class JournalDB extends Dexie {
   _importSnapshots!: Table<ImportSnapshotRecord, number>
 
   // The name is injectable only so the upgrade test can use its own database.
-  constructor(name = 'journaling-app-db') {
+  constructor(name = PRODUCTION_DB_NAME) {
     // Cloud sync (spec ◎クラウド同期): the addon is always loaded, and only the
     // presence of the DB URL turns syncing on. Removing the addon later would
     // stop recording changes on a logged-in device, so roll back by unsetting
@@ -278,4 +279,6 @@ function upgradeId(seen: Set<string>): string {
   return id
 }
 
-export const db = new JournalDB()
+// The portfolio demo build (2026-12-20) uses its own DB name; production
+// keeps 'journaling-app-db' (IS_DEMO is a build-time constant).
+export const db = new JournalDB(dbNameFor(IS_DEMO))

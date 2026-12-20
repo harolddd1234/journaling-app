@@ -8,6 +8,7 @@ import {
   updateAppSettings,
 } from '@/db/appSettings'
 import { downloadDataExport } from '@/db/export'
+import { IS_DEMO } from '@/lib/demo'
 import {
   HABIT_LIMIT_DEFAULT,
   HABIT_LIMIT_MAX,
@@ -214,16 +215,21 @@ export function AppSettingsForm({ onBack, onOpenImport, onOpenLogin }: AppSettin
         <p className="text-xs text-neutral-400">
           記録データをJSONファイルとしてダウンロードします。項目の編集など、元に戻せない変更を行う前のバックアップに使えます
         </p>
-        <button
-          type="button"
-          onClick={onOpenImport}
-          className="rounded border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700"
-        >
-          データをインポート
-        </button>
-        <p className="text-xs text-neutral-400">
-          エクスポートしたJSONファイルから記録データを取り込みます。取り込む項目と期間を選べます
-        </p>
+        {/* Not offered in the portfolio demo (spec ◎ポートフォリオ用のデモ版). */}
+        {!IS_DEMO && (
+          <>
+            <button
+              type="button"
+              onClick={onOpenImport}
+              className="rounded border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700"
+            >
+              データをインポート
+            </button>
+            <p className="text-xs text-neutral-400">
+              エクスポートしたJSONファイルから記録データを取り込みます。取り込む項目と期間を選べます
+            </p>
+          </>
+        )}
       </section>
     </div>
   )
