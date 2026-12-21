@@ -239,7 +239,9 @@ describe('schedule (field-level)', () => {
       schedulePatterns: [],
       scheduleDays: [{ date: '2026-11-15', patternId: null, patternName: null, idealSnapshot: null, actual: [], updatedAt: '' }],
     }
-    const json = JSON.stringify({ schemaVersion: db.verno, exportedAt: '2026-11-16T00:00:00.000Z', data: file })
+    // Local noon, so the export day is 11/16 in every time zone (the day is cut at 5:00 local time).
+    const exportedAt = new Date(2026, 10, 16, 12).toISOString()
+    const json = JSON.stringify({ schemaVersion: db.verno, exportedAt, data: file })
     const parsed = parseImportText(json, json.length, db.verno)
     await applyImport({ parsed, selection: fullSelection(), range: null, makeBackup: false })
     // The import freezes unfrozen days (here with no patterns: []). Before the
