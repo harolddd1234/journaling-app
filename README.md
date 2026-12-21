@@ -8,6 +8,13 @@
 - ログインした端末どうしは Dexie Cloud で同期（スマホとPCで同じ記録を使う）
 - 仕様書 [docs/app_specification.md](docs/app_specification.md) を先に更新してから実装する進め方
 
+**デモ: https://harolddd1234.github.io/journaling-app/**
+（架空のデータ入り。同期はなく、入力はそのブラウザの中にだけ保存されます。スマホでの表示を想定しています）
+
+| 日次ページ | 月次ページ | スケジュール |
+|:---:|:---:|:---:|
+| <img src="docs/images/daily.png" width="240" alt="日次ページ: 今日のハイライトと、朝・午前・午後の出来事を記録したストーリー日記"> | <img src="docs/images/monthly.png" width="240" alt="月次ページ: 今月の目標、改善項目、睡眠時間のグラフ"> | <img src="docs/images/schedule.png" width="240" alt="スケジュール: 理想の1日と実際の過ごし方を左右に並べた表示"> |
+
 ## 主な機能
 
 | 画面 | 内容 |
