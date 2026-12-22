@@ -1,7 +1,8 @@
 # ポートフォリオ用のデモ版 (2026-12-20): builds the demo (no sync, fictional
 # data) and publishes it to GitHub Pages, https://harolddd1234.github.io/journaling-app/ .
-# Runs only after CI passed on master, and only while the repository is public
-# (Pages needs a public repository on the free plan).
+# Runs only after CI passed on a push to master from this repository (never for a
+# pull request, including one from a fork whose branch is also named master), and
+# only while the repository is public (Pages needs a public repository on the free plan).
 name: Demo (GitHub Pages)
 
 on:
@@ -22,7 +23,10 @@ jobs:
   build:
     if: >-
       !github.event.repository.private &&
-      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+      (github.event_name == 'workflow_dispatch' || (
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
