@@ -28,8 +28,14 @@ interface ScheduleDayPageProps {
   date: string
   onChangeDate: (date: string) => void
   onBack: () => void
-  onOpenPatterns: () => void
+  /** Gets the minute (since 5:00) at the top of the view, to restore on return. */
+  onOpenPatterns: (viewMin: number) => void
+  /** Minute to show at the top on mount (back from the pattern pages); null = 5:00. */
+  restoreViewMin: number | null
 }
+
+/** Gap kept between the sticky header and the grid's top edge. */
+const VIEW_TOP_GAP_PX = 8
 
 // Equal widths (user request 2026-11-17; was 4:6, then 3:2). Kept as two
 // constants in case the ratio is tuned again.
@@ -59,7 +65,7 @@ function useNow(): Date {
   return now
 }
 
-export function ScheduleDayPage({ date, onChangeDate, onBack, onOpenPatterns }: ScheduleDayPageProps) {
+export function ScheduleDayPage({ date, onChangeDate, onBack, onOpenPatterns, restoreViewMin }: ScheduleDayPageProps) {
   const now = useNow()
   const today = scheduleDateOf(now)
   const isFuture = date > today
@@ -79,16 +85,28 @@ export function ScheduleDayPage({ date, onChangeDate, onBack, onOpenPatterns }: 
 
   const loaded = patterns !== undefined && day !== undefined
 
-  // Initial scroll: today -> an hour before now; other days -> 5:00.
+  // Scroll once per mount, after loading (2026-12-24): 5:00 when opened from
+  // the monthly page, the remembered minute when back from the pattern pages.
+  // Never jumps to the current time (it pulled users away mid-edit). Date
+  // changes keep the scroll position: useLiveQuery keeps returning the previous
+  // day while the next loads and the grid has a fixed height. Remounting the
+  // whole page per date (e.g. key={date}) would break that.
+  const scrolledRef = useRef(false)
   useLayoutEffect(() => {
-    if (!loaded || !gridRef.current) return
-    const top = gridRef.current.getBoundingClientRect().top + window.scrollY
-    const offset = date === scheduleDateOf(new Date()) ? Math.max(0, minutesIntoScheduleDay(new Date()) - 60) : 0
+    if (!loaded || scrolledRef.current || !gridRef.current) return
+    scrolledRef.current = true
+    const gridTop = gridRef.current.getBoundingClientRect().top + window.scrollY
     const headerH = headerRef.current?.offsetHeight ?? 0
-    window.scrollTo({ top: Math.max(0, top + offset - headerH - 8) })
-    // only when the date changes / first load, not on every data refresh
+    window.scrollTo({ top: Math.max(0, gridTop + (restoreViewMin ?? 0) - headerH - VIEW_TOP_GAP_PX) })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [date, loaded])
+  }, [loaded])
+
+  /** Minute (since 5:00) at the top of the view, the inverse of the scroll above. */
+  function currentViewMin(): number {
+    if (!gridRef.current) return 0
+    const headerH = headerRef.current?.offsetHeight ?? 0
+    return Math.max(0, headerH + VIEW_TOP_GAP_PX - gridRef.current.getBoundingClientRect().top)
+  }
 
   if (!loaded) {
     return <p className="p-4 text-sm text-neutral-500">読み込み中...</p>
@@ -173,7 +191,7 @@ export function ScheduleDayPage({ date, onChangeDate, onBack, onOpenPatterns }: 
             戻る
           </button>
           <h1 className="text-base font-medium">スケジュール</h1>
-          <button type="button" onClick={onOpenPatterns} className="-m-2 p-2 text-sm underline">
+          <button type="button" onClick={() => onOpenPatterns(currentViewMin())} className="-m-2 p-2 text-sm underline">
             パターン
           </button>
         </header>

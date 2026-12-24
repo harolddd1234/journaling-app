@@ -311,6 +311,49 @@ export function layoutLanes(items: Pick<ScheduleItem, 'id' | 'startMin' | 'endMi
   return result
 }
 
+// --- block content (2026-12-24) -------------------------------------------------
+
+/**
+ * How a block fits its memo. 'height': as many lines as fit (pattern view).
+ * 'dayView': only from DAY_VIEW_MEMO_MIN minutes, up to 3 lines (unchanged).
+ */
+export type MemoFit = 'height' | 'dayView'
+export type MemoMark = 'icon' | 'corner' | null
+
+/** Must match ScheduleBlock: py-0.5 (2px top + 2px bottom), leading-4 (16px). */
+const BLOCK_PADDING_PX = 4
+const LINE_PX = 16
+const MAX_MEMO_LINES = 3
+/** Shortest block (minutes) that shows the time line. */
+export const SHOW_TIME_MIN = 45
+/** Shortest block (minutes) that shows the memo in the day view. */
+export const DAY_VIEW_MEMO_MIN = 75
+
+export interface BlockContent {
+  showTime: boolean
+  /** 0..3 memo lines to show. */
+  memoLines: 0 | 1 | 2 | 3
+  /** Mark for a memo that exists but can't be shown: 📝 / corner triangle. */
+  memoMark: MemoMark
+}
+
+/**
+ * What a block of `durationMin` shows (1px = 1 minute; the block is drawn
+ * 1px shorter as a gap). Independent of drag state so the memo mark never
+ * flickers when a block is picked up.
+ */
+export function blockContent(durationMin: number, compact: boolean, hasMemo: boolean, fit: MemoFit): BlockContent {
+  const showTime = !compact && durationMin >= SHOW_TIME_MIN
+  let memoLines: BlockContent['memoLines'] = 0
+  if (hasMemo && showTime) {
+    const fitLines = Math.max(0, Math.floor((durationMin - 1 - BLOCK_PADDING_PX - 2 * LINE_PX) / LINE_PX))
+    const lines = fit === 'height' || durationMin >= DAY_VIEW_MEMO_MIN ? Math.min(MAX_MEMO_LINES, fitLines) : 0
+    memoLines = lines as BlockContent['memoLines']
+  }
+  const memoMark: MemoMark = hasMemo && memoLines === 0 ? (compact ? 'corner' : 'icon') : null
+  return { showTime, memoLines, memoMark }
+}
+
 // --- gesture state machine ----------------------------------------------------
 
 export const LONG_PRESS_MS = 500

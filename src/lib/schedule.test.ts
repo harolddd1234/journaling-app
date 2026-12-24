@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ScheduleDayRecord, ScheduleItem, SchedulePatternRecord } from '@/db/types'
 import {
+  blockContent,
   clampMovedStart,
   computeFreezes,
   dedupeWeekdays,
@@ -207,5 +208,42 @@ describe('gestureReducer', () => {
     expect(swipeDirection(80, 10)).toBe(-1)
     expect(swipeDirection(80, 70)).toBe(0)
     expect(swipeDirection(40, 0)).toBe(0)
+  })
+})
+
+describe('blockContent', () => {
+  const memo = (d: number, fit: 'height' | 'dayView', compact = false) => blockContent(d, compact, true, fit)
+
+  it('shows the time from 45 minutes', () => {
+    expect(blockContent(44, false, false, 'height').showTime).toBe(false)
+    expect(blockContent(45, false, false, 'height').showTime).toBe(true)
+    expect(blockContent(200, true, false, 'height').showTime).toBe(false)
+  })
+
+  it('fits memo lines to the height in the pattern view', () => {
+    expect(memo(30, 'height')).toEqual({ showTime: false, memoLines: 0, memoMark: 'icon' })
+    expect(memo(52, 'height').memoLines).toBe(0)
+    expect(memo(53, 'height').memoLines).toBe(1)
+    expect(memo(60, 'height')).toEqual({ showTime: true, memoLines: 1, memoMark: null })
+    expect(memo(68, 'height').memoLines).toBe(1)
+    expect(memo(69, 'height').memoLines).toBe(2)
+    expect(memo(84, 'height').memoLines).toBe(2)
+    expect(memo(85, 'height').memoLines).toBe(3)
+    expect(memo(600, 'height').memoLines).toBe(3)
+  })
+
+  it('keeps the day view at 75 minutes and up', () => {
+    expect(memo(60, 'dayView')).toEqual({ showTime: true, memoLines: 0, memoMark: 'icon' })
+    expect(memo(90, 'dayView')).toEqual({ showTime: true, memoLines: 3, memoMark: null })
+  })
+
+  it('marks hidden memos with the corner on compact blocks', () => {
+    expect(memo(120, 'height', true)).toEqual({ showTime: false, memoLines: 0, memoMark: 'corner' })
+    expect(memo(120, 'dayView', true).memoMark).toBe('corner')
+  })
+
+  it('has no mark without a memo', () => {
+    expect(blockContent(30, false, false, 'height').memoMark).toBeNull()
+    expect(blockContent(30, true, false, 'dayView').memoMark).toBeNull()
   })
 })

@@ -70,6 +70,9 @@ function App() {
   // removed 2026-12-16), so its 戻る always goes back there.
   const [scheduleDate, setScheduleDate] = useState(scheduleToday())
   const [patternId, setPatternId] = useState<string | null>(null)
+  // Minute at the top of the day view when ［パターン］ was pressed, restored on
+  // the way back (2026-12-24). null = opened from the monthly page -> 5:00.
+  const [scheduleViewMin, setScheduleViewMin] = useState<number | null>(null)
   // 同期のログイン画面 (段階④b). loginResume: a flow remembered across a reload.
   const [loginMode, setLoginMode] = useState<'start' | 'relogin'>('start')
   const [loginResume, setLoginResume] = useState<PendingFlow | null>(null)
@@ -91,6 +94,7 @@ function App() {
 
   function openSchedule() {
     setScheduleDate(scheduleToday())
+    setScheduleViewMin(null)
     setView('schedule')
   }
 
@@ -241,7 +245,12 @@ function App() {
           date={scheduleDate}
           onChangeDate={setScheduleDate}
           onBack={() => setView('monthly')}
-          onOpenPatterns={() => setView('patternList')}
+          onOpenPatterns={(viewMin) => {
+            setScheduleViewMin(viewMin)
+            window.scrollTo(0, 0)
+            setView('patternList')
+          }}
+          restoreViewMin={scheduleViewMin}
         />
       )}
 
@@ -250,13 +259,20 @@ function App() {
           onBack={() => setView('schedule')}
           onOpenPattern={(id) => {
             setPatternId(id)
+            window.scrollTo(0, 0)
             setView('patternEdit')
           }}
         />
       )}
 
       {view === 'patternEdit' && patternId && (
-        <PatternEditPage patternId={patternId} onBack={() => setView('patternList')} />
+        <PatternEditPage
+          patternId={patternId}
+          onBack={() => {
+            window.scrollTo(0, 0)
+            setView('patternList')
+          }}
+        />
       )}
 
       {view === 'cloudLogin' && (

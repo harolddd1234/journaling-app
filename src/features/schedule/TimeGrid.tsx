@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ScheduleItem } from '@/db/types'
-import { clampMovedStart, DAY_MINUTES, DAY_START_HOUR, layoutLanes, snapDelta, snapStart } from '@/lib/schedule'
+import { clampMovedStart, DAY_MINUTES, DAY_START_HOUR, layoutLanes, snapDelta, snapStart, type MemoFit } from '@/lib/schedule'
 import { ScheduleBlock } from './ScheduleBlock'
 import { useTimelineGestures } from './useTimelineGestures'
 
@@ -32,6 +32,8 @@ interface TimeGridProps {
   columns: TimeGridColumn[]
   /** Minutes since 5:00 for the red "now" line, or null to hide it. */
   nowMin: number | null
+  /** How block memos fit their height. Default: the day view's rule. */
+  memoFit?: MemoFit
 }
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i)
@@ -61,7 +63,7 @@ export function TimeGridHeader({ columns }: { columns: Pick<TimeGridColumn, 'key
   )
 }
 
-export function TimeGrid({ columns, nowMin }: TimeGridProps) {
+export function TimeGrid({ columns, nowMin, memoFit = 'dayView' }: TimeGridProps) {
   return (
     <div className="relative flex select-none" style={{ height: DAY_MINUTES, WebkitUserSelect: 'none', WebkitTouchCallout: 'none' }}>
       <div className="relative w-9 shrink-0 text-[10px] text-neutral-400">
@@ -90,7 +92,7 @@ export function TimeGrid({ columns, nowMin }: TimeGridProps) {
           ))}
         </div>
         {columns.map((c) => (
-          <Column key={c.key} column={c} />
+          <Column key={c.key} column={c} memoFit={memoFit} />
         ))}
         {nowMin !== null && (
           <div className="pointer-events-none absolute inset-x-0 z-30 border-t-2 border-red-500" style={{ top: nowMin }}>
@@ -102,7 +104,7 @@ export function TimeGrid({ columns, nowMin }: TimeGridProps) {
   )
 }
 
-function Column({ column }: { column: TimeGridColumn }) {
+function Column({ column, memoFit }: { column: TimeGridColumn; memoFit: MemoFit }) {
   const ref = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(150)
 
@@ -158,6 +160,7 @@ function Column({ column }: { column: TimeGridColumn }) {
             lane={lane.lane}
             lanes={lane.lanes}
             compact={width / lane.lanes < COMPACT_LANE_PX}
+            memoFit={memoFit}
             dragDy={dragging ? drag.dy : null}
             dragStartMin={dragging ? clampMovedStart(it.startMin, it.endMin, snapDelta(drag.dy)) : null}
           />

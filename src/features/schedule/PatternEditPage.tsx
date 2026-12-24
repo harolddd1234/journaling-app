@@ -150,6 +150,7 @@ export function PatternEditPage({ patternId, onBack }: PatternEditPageProps) {
       <div className="px-2 pt-3">
         <TimeGrid
           nowMin={null}
+          memoFit="height"
           columns={[
             {
               key: 'pattern',
