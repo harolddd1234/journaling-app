@@ -8,6 +8,31 @@ body {
   margin: 0;
 }
 
+/* 日次ページの折りたたみ (2026-12-25): a focused field or scrolled-to row must
+   not end up under the stuck section header (iOS scrolls a field to the top
+   when the keyboard opens). */
+html {
+  scroll-padding-top: calc(env(safe-area-inset-top) + 3.5rem);
+}
+
+/* The stuck header sits below the status bar; paint the strip above it too so
+   text doesn't scroll visibly behind the (translucent) status bar. */
+.section-header-stuck {
+  box-shadow: 0 calc(-1 * env(safe-area-inset-top)) 0 0 #fff;
+}
+@media (prefers-color-scheme: dark) {
+  .section-header-stuck {
+    box-shadow: 0 calc(-1 * env(safe-area-inset-top)) 0 0 #0a0a0a;
+  }
+}
+
+/* The first empty field after opening a section; cleared on touch. */
+.field-attention {
+  outline: 2px solid #8b5cf6;
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+
 #root {
   min-height: 100svh;
   padding-top: env(safe-area-inset-top);

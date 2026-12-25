@@ -1,9 +1,10 @@
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { ScoreInput } from '@/components/ScoreInput'
+import { Disclosure } from '@/components/Collapsible'
 import type { StoryRating } from '@/db/types'
 import {
+  formatRatingsShort,
   isDraftCommittable,
-  ratingParts,
   STORY_RATING_FIELDS,
   STORY_TIME_SLOTS,
   type StoryDraft,
@@ -16,6 +17,10 @@ interface StoryEntryFormProps {
   onCancel: () => void
   /** Edit mode only. Placed away from save to avoid mis-taps (no confirm). */
   onDelete?: () => void
+  /** Another card / add button was tapped, but this draft can't be saved (no event). */
+  blocked?: boolean
+  onDiscardAndSwitch?: () => void
+  onKeepEditing?: () => void
 }
 
 const SELECTED = 'border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-neutral-900'
@@ -23,13 +28,31 @@ const UNSELECTED = 'border-neutral-300 dark:border-neutral-700'
 const FIELD =
   'w-full rounded border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900'
 
-export function StoryEntryForm({ draft, onChange, onSubmit, onCancel, onDelete }: StoryEntryFormProps) {
+export function StoryEntryForm({
+  draft,
+  onChange,
+  onSubmit,
+  onCancel,
+  onDelete,
+  blocked = false,
+  onDiscardAndSwitch,
+  onKeepEditing,
+}: StoryEntryFormProps) {
   const id = useId()
   // Collapsed by default so a day without ratings stays short; reopen state is
   // per form instance, not saved.
   const [ratingsOpen, setRatingsOpen] = useState(false)
+  // After 「入力を続ける」: outline the event field until something is typed.
+  const [eventAttention, setEventAttention] = useState(false)
+  const eventRef = useRef<HTMLTextAreaElement>(null)
   const canSubmit = isDraftCommittable(draft)
-  const answered = ratingParts(draft.ratings)
+  const answered = formatRatingsShort(draft.ratings)
+
+  function keepEditing() {
+    onKeepEditing?.()
+    setEventAttention(true)
+    eventRef.current?.focus()
+  }
 
   function patch(partial: Partial<StoryDraft>) {
     onChange({ ...draft, ...partial })
@@ -86,12 +109,13 @@ export function StoryEntryForm({ draft, onChange, onSubmit, onCancel, onDelete }
           出来事
         </label>
         <textarea
+          ref={eventRef}
           id={`${id}-event`}
           value={draft.event}
           onChange={(e) => patch({ event: e.target.value })}
           rows={3}
           placeholder="何があった？"
-          className={FIELD}
+          className={`${FIELD} ${eventAttention && draft.event.trim() === '' ? 'ring-2 ring-violet-500' : ''}`}
         />
       </div>
 
@@ -109,55 +133,55 @@ export function StoryEntryForm({ draft, onChange, onSubmit, onCancel, onDelete }
         />
       </div>
 
-      <div className="space-y-2">
-        <h3 className="text-sm font-medium text-neutral-500">このときの状態（任意）</h3>
-        <button
-          type="button"
-          aria-expanded={ratingsOpen}
-          onClick={() => setRatingsOpen((o) => !o)}
-          className="flex w-full items-center justify-between gap-2 rounded border border-neutral-300 px-2 py-2 text-left dark:border-neutral-700"
+      {/* Answers as plain gray text, not chips: black chips read as selected
+          buttons (spec 2026-12-25). */}
+      <Disclosure
+        title="このときの状態（任意）"
+        summary={answered === '' ? '未入力' : answered}
+        open={ratingsOpen}
+        onToggle={() => setRatingsOpen((o) => !o)}
+      >
+        {STORY_RATING_FIELDS.map((f, i) => {
+          const v = draft.ratings[f.key]
+          return (
+            // Gap between the "higher = better" and "higher = worse" pairs.
+            <div key={f.key} className={i === 2 ? 'pt-2' : undefined}>
+              <ScoreInput
+                label={f.label}
+                value={v}
+                onChange={(next) => setRating(f.key, next)}
+                hint={f.direction === 'good' ? '高いほど良い' : '高いほど辛い'}
+                valueLabel={v !== undefined ? f.labels[v] : undefined}
+              />
+            </div>
+          )
+        })}
+      </Disclosure>
+
+      {blocked && (
+        <div
+          role="alert"
+          className="space-y-2 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
         >
-          <span className="flex flex-wrap gap-1">
-            {STORY_RATING_FIELDS.map((f) => {
-              const part = answered.find((p) => p.key === f.key)
-              return (
-                <span
-                  key={f.key}
-                  className={`rounded-full px-2 py-0.5 text-xs ${
-                    part
-                      ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
-                      : 'bg-neutral-100 text-neutral-500 dark:bg-neutral-800'
-                  }`}
-                >
-                  {part ? `${part.text} ${part.word}` : `${f.shortLabel} ‐`}
-                </span>
-              )
-            })}
-          </span>
-          <span aria-hidden="true" className="text-xs text-neutral-500">
-            {ratingsOpen ? '▲' : '▼'}
-          </span>
-        </button>
-        {ratingsOpen && (
-          <div className="space-y-2">
-            {STORY_RATING_FIELDS.map((f, i) => {
-              const v = draft.ratings[f.key]
-              return (
-                // Gap between the "higher = better" and "higher = worse" pairs.
-                <div key={f.key} className={i === 2 ? 'pt-2' : undefined}>
-                  <ScoreInput
-                    label={f.label}
-                    value={v}
-                    onChange={(next) => setRating(f.key, next)}
-                    hint={f.direction === 'good' ? '高いほど良い' : '高いほど辛い'}
-                    valueLabel={v !== undefined ? f.labels[v] : undefined}
-                  />
-                </div>
-              )
-            })}
+          <p>出来事が未入力のため保存できません</p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={onDiscardAndSwitch}
+              className="min-h-11 rounded border border-amber-400 px-3 text-sm dark:border-amber-700"
+            >
+              {draft.mode === 'edit' ? '変更を取り消して移る' : '入力を消して移る'}
+            </button>
+            <button
+              type="button"
+              onClick={keepEditing}
+              className="min-h-11 rounded bg-neutral-900 px-3 text-sm text-white dark:bg-white dark:text-neutral-900"
+            >
+              入力を続ける
+            </button>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       <div className="flex items-center gap-2 pt-1">
         {onDelete && (

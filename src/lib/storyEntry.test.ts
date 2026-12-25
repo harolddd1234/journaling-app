@@ -4,7 +4,9 @@ import {
   applyDraft,
   defaultTimeSlot,
   draftFromEntry,
+  draftLeaveAction,
   draftMatchesEntry,
+  formatRatingsShort,
   formatStoryText,
   isDraftCommittable,
   isDraftEmpty,
@@ -123,5 +125,49 @@ describe('draft helpers', () => {
   it('never resurrects a deleted entry from an edit draft', () => {
     const entries: StoryEntry[] = [{ id: 'p', text: 'plain' }]
     expect(applyDraft(entries, draft({ mode: 'edit', id: 'gone', event: 'e' }), at(14))).toBe(entries)
+  })
+})
+
+describe('draftLeaveAction (spec 2026-12-25)', () => {
+  const committed = applyDraft([], draft({ id: 'e1', event: '出来事', ratings: { mood: 3 } }), at(14))
+
+  it('discards an untouched new form, even with only the time slot changed', () => {
+    expect(draftLeaveAction(draft(), committed)).toBe('discard')
+    expect(draftLeaveAction(draft({ timeSlot: 'morning' }), committed)).toBe('discard')
+  })
+
+  it("asks when a new form has something but no event (incl. only 'other' text)", () => {
+    expect(draftLeaveAction(draft({ ratings: { focus: 2 } }), committed)).toBe('blocked')
+    expect(draftLeaveAction(draft({ insight: 'なぜ' }), committed)).toBe('blocked')
+    expect(draftLeaveAction(draft({ timeSlot: 'other', otherLabel: '通院' }), committed)).toBe('blocked')
+  })
+
+  it('commits a new form with an event', () => {
+    expect(draftLeaveAction(draft({ event: 'x' }), committed)).toBe('commit')
+  })
+
+  it('discards an unchanged edit, commits a changed one, asks when its event was cleared', () => {
+    const edit = draftFromEntry(committed[0], TODAY)!
+    expect(draftLeaveAction(edit, committed)).toBe('discard')
+    expect(draftLeaveAction({ ...edit, timeSlot: 'morning' }, committed)).toBe('commit')
+    expect(draftLeaveAction({ ...edit, event: ' ' }, committed)).toBe('blocked')
+  })
+
+  it('judges by the id in the list, not mode (a new draft turned edit on hide)', () => {
+    const turned = { ...draft({ id: 'e1', event: '出来事', ratings: { mood: 3 } }), mode: 'edit' as const }
+    expect(draftLeaveAction(turned, committed)).toBe('discard')
+    // A committed new draft still in mode 'new' is judged as an edit too.
+    expect(draftLeaveAction(draft({ id: 'e1', event: '出来事', ratings: { mood: 3 } }), committed)).toBe('discard')
+  })
+
+  it('discards an edit whose entry was deleted meanwhile', () => {
+    expect(draftLeaveAction(draft({ mode: 'edit', id: 'gone', event: 'e' }), committed)).toBe('discard')
+  })
+})
+
+describe('formatRatingsShort', () => {
+  it('lists answered ratings in field order, or empty', () => {
+    expect(formatRatingsShort({ mood: 3, focus: 4 })).toBe('集中4・気分3')
+    expect(formatRatingsShort({})).toBe('')
   })
 })

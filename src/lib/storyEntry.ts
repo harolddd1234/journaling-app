@@ -342,6 +342,33 @@ export function draftMatchesEntry(d: StoryDraft, entry: StoryEntry): boolean {
   return s !== null && sameContent(s, entry.structured)
 }
 
+/** "集中4・気分3" for the collapsed 「このときの状態」 row, or '' when nothing is answered. */
+export function formatRatingsShort(ratings: StoryRatings): string {
+  return ratingParts(ratings)
+    .map((p) => p.text)
+    .join('・')
+}
+
+export type DraftLeaveAction = 'discard' | 'commit' | 'blocked'
+
+/**
+ * How to put away the open form before another one opens (spec 更新履歴
+ * 2026-12-25): untouched → 'discard', event filled → 'commit', anything else
+ * typed without an event → 'blocked' (the user is asked). Decided by whether
+ * the id is already in the list, not by `mode`: on hide a committed new draft
+ * turns into an edit of its entry.
+ */
+export function draftLeaveAction(d: StoryDraft, entries: readonly StoryEntry[]): DraftLeaveAction {
+  const entry = entries.find((e) => e.id === d.id)
+  if (entry !== undefined) {
+    if (draftMatchesEntry(d, entry)) return 'discard'
+    return isDraftCommittable(d) ? 'commit' : 'blocked'
+  }
+  // An edit whose entry is gone: nothing to save it into.
+  if (d.mode === 'edit' || isDraftEmpty(d)) return 'discard'
+  return isDraftCommittable(d) ? 'commit' : 'blocked'
+}
+
 /**
  * Commit a draft into the entry list by id. Returns the same array (by
  * reference) when nothing changes: not committable, an edit of an entry that

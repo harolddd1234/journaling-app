@@ -1,7 +1,7 @@
 import { memo, useId, useState } from 'react'
 import type { CustomFlagLabel, HealthLog } from '@/db/types'
 import { ScoreInput } from '@/components/ScoreInput'
-import { applyCaffeineRules, HEALTH_INPUT_FIELDS } from '@/lib/healthLog'
+import { applyCaffeineRules, HEALTH_INPUT_FIELDS, isShownCustomFlag } from '@/lib/healthLog'
 import { SLEEP_QUALITY_NOTE, SLEEP_QUALITY_WORDS } from '@/lib/sleepDiary'
 import { TimeBandInput } from './TimeBandInput'
 import { YesNoInput } from './YesNoInput'
@@ -44,7 +44,7 @@ export const HealthLogSection = memo(function HealthLogSection({
   return (
     <div className="space-y-4">
       <div className="flex gap-4">
-        <div className="flex-1 space-y-1">
+        <div data-field="bedTime" className="flex-1 space-y-1">
           <label htmlFor="bedTime" className="text-sm font-medium text-neutral-500">
             就寝時刻
           </label>
@@ -56,7 +56,7 @@ export const HealthLogSection = memo(function HealthLogSection({
             className="w-full rounded border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
           />
         </div>
-        <div className="flex-1 space-y-1">
+        <div data-field="wakeTime" className="flex-1 space-y-1">
           <label htmlFor="wakeTime" className="text-sm font-medium text-neutral-500">
             起床時刻
           </label>
@@ -75,7 +75,7 @@ export const HealthLogSection = memo(function HealthLogSection({
 
       {HEALTH_INPUT_FIELDS.map((field) =>
         field.kind === 'scale' ? (
-          <div key={field.key}>
+          <div key={field.key} data-field={field.key}>
             <ScoreInput
               label={field.label}
               hint={field.hint}
@@ -106,7 +106,10 @@ export const HealthLogSection = memo(function HealthLogSection({
                 : {})}
             />
             {field.key === 'sleepQuality' && sleepNoteOpen && (
-              <div id={sleepNoteId} className="mt-1 space-y-0.5 text-xs text-neutral-500">
+              <div
+                id={sleepNoteId}
+                className="mt-1 space-y-0.5 border-l-2 border-neutral-300 pl-3 text-xs text-neutral-500 dark:border-neutral-700"
+              >
                 <p className="flex flex-wrap gap-x-3">
                   {Object.entries(SLEEP_QUALITY_WORDS).map(([n, word]) => (
                     <span key={n} className="whitespace-nowrap">
@@ -121,25 +124,27 @@ export const HealthLogSection = memo(function HealthLogSection({
           </div>
         ) : // 0杯の日は時間帯を聞かない(選択済みの値は applyCaffeineRules が解除する)。
         value.caffeineAmount === 0 ? null : (
-          <TimeBandInput
-            key={field.key}
-            label={field.label}
-            hint={field.hint}
-            value={value[field.key]}
-            prevValue={prevValue?.[field.key]}
-            onChange={(v) => patch({ [field.key]: v })}
-          />
+          <div key={field.key} data-field={field.key}>
+            <TimeBandInput
+              label={field.label}
+              hint={field.hint}
+              value={value[field.key]}
+              prevValue={prevValue?.[field.key]}
+              onChange={(v) => patch({ [field.key]: v })}
+            />
+          </div>
         ),
       )}
       {customFlagLabels.map((flag, i) =>
-        flag.visible && flag.label.trim() !== '' ? (
-          <YesNoInput
-            key={i}
-            label={flag.label}
-            value={value.customFlags[i] ?? undefined}
-            prevValue={prevValue?.customFlags?.[i] ?? undefined}
-            onChange={(v) => patchFlag(i, v)}
-          />
+        isShownCustomFlag(flag) ? (
+          <div key={i} data-field={`customFlags.${i}`}>
+            <YesNoInput
+              label={flag.label}
+              value={value.customFlags[i] ?? undefined}
+              prevValue={prevValue?.customFlags?.[i] ?? undefined}
+              onChange={(v) => patchFlag(i, v)}
+            />
+          </div>
         ) : null,
       )}
     </div>

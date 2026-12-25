@@ -1,14 +1,13 @@
-import { useLiveQuery } from 'dexie-react-hooks'
-import { getHabits } from '@/db/habits'
-import { getHabitResultsForDate, setHabitResult } from '@/db/habitResults'
-import { getAppSettings } from '@/db/appSettings'
-import { HABIT_LIMIT_DEFAULT } from '@/lib/constants'
+import { setHabitResult } from '@/db/habitResults'
 import { HABITS_EMPTY_NOTE, HABITS_RECEIVING_NOTE } from '@/lib/habitNotes'
+import { habitDataField } from '@/lib/sectionSummary'
 import { useAutoCreatePaused } from '@/db/syncGate'
 import type { HabitRecord, HabitResultStatus } from '@/db/types'
+import type { DailyHabits } from './useDailyHabits'
 
 interface HabitTrackerSectionProps {
   date: string
+  data: DailyHabits | undefined
 }
 
 // 攻め/守り/未定を並列表示する。「未定」も他2つと同格のボタンにせず、選択中
@@ -71,29 +70,24 @@ function HabitRow({
   )
 }
 
-// 折りたたみ・デフォルト閉状態はDailyPage側（ストーリー日記/体調ログと同じパ
-// ターン）で扱う。ここでは開いた状態の中身のみを描画する。「記録済」判定
+// 折りたたみ・デフォルト閉状態とデータの読み込み (useDailyHabits) はDailyPage
+// 側で扱う。ここでは開いた状態の中身のみを描画する。「記録済」判定
 // (highlightの有無のみ)には一切関与しない。
-export function HabitTrackerSection({ date }: HabitTrackerSectionProps) {
-  const habits = useLiveQuery(() => getHabits(), [])
-  const habitResults = useLiveQuery(() => getHabitResultsForDate(date), [date])
-  const appSettings = useLiveQuery(() => getAppSettings(), [])
-  const habitLimit = appSettings?.habitTrackerLimit ?? HABIT_LIMIT_DEFAULT
+export function HabitTrackerSection({ date, data }: HabitTrackerSectionProps) {
   const paused = useAutoCreatePaused()
 
-  if (habits === undefined || habitResults === undefined) return null
+  if (data === undefined) return null
 
-  const activeHabits = habits.filter((h) => h.active && h.sortOrder < habitLimit)
-  const statusByHabitId = new Map(habitResults.map((r) => [r.habitId, r.status]))
-
-  if (activeHabits.length === 0) {
+  if (data.habits.length === 0) {
     return <p className="text-sm text-neutral-500">{paused ? HABITS_RECEIVING_NOTE : HABITS_EMPTY_NOTE}</p>
   }
 
   return (
     <div className="space-y-4">
-      {activeHabits.map((habit) => (
-        <HabitRow key={habit.habitId} habit={habit} status={statusByHabitId.get(habit.habitId)} date={date} />
+      {data.habits.map((habit) => (
+        <div key={habit.habitId} data-field={habitDataField(habit.habitId)}>
+          <HabitRow habit={habit} status={data.statusByHabitId.get(habit.habitId)} date={date} />
+        </div>
       ))}
     </div>
   )

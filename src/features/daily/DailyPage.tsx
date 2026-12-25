@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '@/db/schema'
 import { getDailyPage, saveDailyPage } from '@/db/dailyPages'
@@ -7,7 +7,8 @@ import { getAppSettings } from '@/db/appSettings'
 import { getMonthlyPage } from '@/db/monthlyPages'
 import { addDays, isJumpableDate, JUMP_DATE_MAX, JUMP_DATE_MIN, toMonthId } from '@/lib/date'
 import { normalizeCustomFlagLabels } from '@/lib/customFlags'
-import { initialHealthLog } from '@/lib/healthLog'
+import { healthLogSummaryItems, initialHealthLog } from '@/lib/healthLog'
+import { habitSummaryItems, progressSummary, storySummary } from '@/lib/sectionSummary'
 import {
   decideRemote,
   pendingDiff,
@@ -17,19 +18,25 @@ import {
 } from '@/lib/dailyPageDiff'
 import {
   applyDraft,
+  draftFromEntry,
+  draftLeaveAction,
   draftMatchesEntry,
   isDraftCommittable,
   isDraftEmpty,
   newDraft,
+  newStoryId,
   type StoryDraft,
 } from '@/lib/storyEntry'
 import { clearStoredDraft, loadStoredDraft, saveStoredDraft } from '@/lib/storyDraftStore'
 import type { DailyPageRecord, HealthLog, StoryEntry } from '@/db/types'
 import { MarqueeText } from '@/components/MarqueeText'
+import { CollapsibleSection } from '@/components/Collapsible'
+import { revealField } from '@/components/revealField'
 import { HighlightInput } from './HighlightInput'
-import { StorySection } from './StorySection'
+import { StorySection, type StorySwitchTarget } from './StorySection'
 import { HealthLogSection } from './HealthLogSection'
 import { HabitTrackerSection } from './HabitTrackerSection'
+import { useDailyHabits } from './useDailyHabits'
 
 const EMPTY_HEALTH_LOG: HealthLog = initialHealthLog(undefined, undefined)
 // 旧600ms。IMEの変換確定への干渉と保存負荷を下げるため延長した。伸ばした
@@ -43,6 +50,9 @@ const REMOTE_BANNER_DELAY_MS = 2000
 // next isn't taken for "editing ended" (and the tapped field isn't replaced).
 const FOCUS_SETTLE_MS = 300
 const SYNCED_NOTE_MS = 3000
+// 「保存しました」 on a card saved by switching forms (spec 2026-12-25).
+const SAVED_NOTE_MS = 2000
+const STICKY_TOP_DEFAULT = 'env(safe-area-inset-top)'
 
 interface DailyPageProps {
   date: string
@@ -112,8 +122,18 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
   const [storyOpen, setStoryOpen] = useState(false)
   const [healthLogOpen, setHealthLogOpen] = useState(false)
   const [habitTrackerOpen, setHabitTrackerOpen] = useState(false)
+  // A switch waiting on 「出来事が未入力…」 (the open draft can't be saved).
+  const [pendingSwitch, setPendingSwitchState] = useState<StorySwitchTarget | null>(null)
+  const pendingSwitchRef = useRef<StorySwitchTarget | null>(null)
+  const [savedEntryId, setSavedEntryId] = useState<string | null>(null)
+  const savedNoteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [formScrollKey, setFormScrollKey] = useState(0)
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle')
   const [remoteBanner, setRemoteBanner] = useState(false)
+  // The open section's header sticks below the remote banner while it shows.
+  const remoteBannerRef = useRef<HTMLDivElement>(null)
+  const [remoteBannerHeight, setRemoteBannerHeight] = useState(0)
+  const dailyHabits = useDailyHabits(date)
   const appSettings = useLiveQuery(() => getAppSettings(), [])
   const monthId = toMonthId(date)
   const monthlyPage = useLiveQuery(() => getMonthlyPage(monthId), [monthId])
@@ -248,6 +268,100 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
     [buildPending, closeDraft, updateDraft],
   )
 
+  const setPendingSwitch = useCallback((t: StorySwitchTarget | null) => {
+    pendingSwitchRef.current = t
+    setPendingSwitchState(t)
+  }, [])
+
+  const flashSaved = useCallback((id: string) => {
+    if (savedNoteTimerRef.current !== null) clearTimeout(savedNoteTimerRef.current)
+    setSavedEntryId(id)
+    savedNoteTimerRef.current = setTimeout(() => {
+      savedNoteTimerRef.current = null
+      setSavedEntryId(null)
+    }, SAVED_NOTE_MS)
+  }, [])
+
+  /**
+   * Another card's [編集] / 「＋ 出来事を記録」 / 「＋ 追記」 with a form maybe
+   * open (spec 更新履歴 2026-12-25): put the open draft away (discard if
+   * untouched, save if it has an event, else ask), then open the target.
+   * One function builds the next list once from committedRef: two onChange
+   * calls in a row would each start from the same stale list and lose the save.
+   * `discard`: the user chose 「入力を消して移る」.
+   */
+  const switchStoryForm = useCallback(
+    (target: StorySwitchTarget, discard = false) => {
+      const committed = committedRef.current
+      if (committed === null || committed.date !== loadedDateRef.current) return
+      let entries = committed.storyEntries
+      const d = draftRef.current
+      if (d !== null) {
+        if (target.kind === 'edit' && target.entryId === d.id) return
+        const action = discard ? 'discard' : draftLeaveAction(d, entries)
+        // An untouched new form already open: show it rather than make another.
+        if (!discard && target.kind === 'new' && action === 'discard' && !entries.some((e) => e.id === d.id)) {
+          setPendingSwitch(null)
+          setFormScrollKey((k) => k + 1)
+          return
+        }
+        if (action === 'blocked') {
+          setPendingSwitch(target)
+          setFormScrollKey((k) => k + 1)
+          return
+        }
+        if (action === 'commit') {
+          const next = applyDraft(entries, d, new Date())
+          if (next !== entries) {
+            entries = next
+            flashSaved(d.id)
+          }
+        }
+        clearStoredDraft(d.date)
+      }
+      let nextDraft: StoryDraft | null = null
+      if (target.kind === 'new') {
+        nextDraft = newDraft(committed.date, new Date())
+      } else if (target.kind === 'edit') {
+        const entry = entries.find((e) => e.id === target.entryId)
+        nextDraft = entry ? draftFromEntry(entry, committed.date) : null
+      } else {
+        entries = [...entries, { id: newStoryId(), text: '' }]
+      }
+      if (entries !== committed.storyEntries) {
+        committedRef.current = { ...committed, storyEntries: entries }
+        setStoryEntries(entries)
+      }
+      setPendingSwitch(null)
+      setDraftRestored(false)
+      if (nextDraft !== null) {
+        updateDraft(nextDraft)
+      } else {
+        draftRef.current = null
+        setDraft(null)
+      }
+      setFormScrollKey((k) => k + 1)
+    },
+    [flashSaved, setPendingSwitch, updateDraft],
+  )
+
+  const discardAndSwitch = useCallback(() => {
+    const target = pendingSwitchRef.current
+    if (target !== null) switchStoryForm(target, true)
+  }, [switchStoryForm])
+
+  const keepEditing = useCallback(() => setPendingSwitch(null), [setPendingSwitch])
+
+  // Typing in the form withdraws the question: the answer may have changed
+  // (an event typed), so the next tap decides again.
+  const editDraft = useCallback(
+    (next: StoryDraft) => {
+      setPendingSwitch(null)
+      updateDraft(next)
+    },
+    [setPendingSwitch, updateDraft],
+  )
+
   function scheduleSave() {
     if (timerRef.current !== null) clearTimeout(timerRef.current)
     timerRef.current = setTimeout(flush, AUTOSAVE_DELAY_MS)
@@ -378,9 +492,13 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [watched, loaded])
 
-  // The form closing can end "editing".
+  // The form closing can end "editing", and drops a pending question
+  // (closed, cancelled, or the date changed).
   useEffect(() => {
-    if (draft === null) resolveRemoteIfIdle()
+    if (draft === null) {
+      setPendingSwitch(null)
+      resolveRemoteIfIdle()
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft])
 
@@ -496,9 +614,16 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
     () => () => {
       if (bannerTimerRef.current !== null) clearTimeout(bannerTimerRef.current)
       if (syncedNoteTimerRef.current !== null) clearTimeout(syncedNoteTimerRef.current)
+      if (savedNoteTimerRef.current !== null) clearTimeout(savedNoteTimerRef.current)
     },
     [],
   )
+
+  // The banner's height (it may wrap to 2 lines, plus the status bar).
+  useLayoutEffect(() => {
+    setRemoteBannerHeight(remoteBanner ? (remoteBannerRef.current?.offsetHeight ?? 0) : 0)
+  }, [remoteBanner])
+  const stickyTop = remoteBannerHeight > 0 ? `${remoteBannerHeight}px` : STICKY_TOP_DEFAULT
 
   function handleCompositionStart() {
     isComposingRef.current = true
@@ -550,10 +675,16 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
     }
   }
 
-  const startNewDraft = useCallback(() => {
-    setDraftRestored(false)
-    updateDraft(newDraft(date, new Date()))
-  }, [date, updateDraft])
+  // Closed-header summaries (spec 2026-12-25). Carried-over bed/wake times
+  // count as not entered until saved (prefilledRef empties on save, which
+  // also re-renders through the save status).
+  const healthItems = healthLogSummaryItems(healthLog, customFlagLabels, new Set(prefilledRef.current.keys()))
+  const habitItems = dailyHabits ? habitSummaryItems(dailyHabits.habits, dailyHabits.statusByHabitId) : []
+
+  // Opened by a tap: show the first empty row (the content top when all are in).
+  function revealFirstEmpty(items: { id: string; entered: boolean }[]) {
+    return (content: HTMLElement) => revealField(content, items.find((i) => !i.entered)?.id)
+  }
 
   return (
     <div
@@ -566,8 +697,14 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
       {remoteBanner && (
         // Overlaid, not inserted: pushing the page down would move the field
         // being typed in.
-        <div className="fixed inset-x-0 top-0 z-40 mx-auto max-w-md" aria-live="polite">
-          <p className="bg-amber-50 px-4 py-2 text-sm text-amber-900 shadow-sm dark:bg-amber-950 dark:text-amber-100">
+        // Starts below the status bar's area (painted), so it isn't hidden
+        // under it in the home-screen app; a stuck section header moves below it.
+        <div
+          ref={remoteBannerRef}
+          className="fixed inset-x-0 top-0 z-40 mx-auto max-w-md bg-amber-50 pt-[env(safe-area-inset-top)] dark:bg-amber-950"
+          aria-live="polite"
+        >
+          <p className="px-4 py-2 text-sm text-amber-900 shadow-sm dark:text-amber-100">
             他の端末で更新がありました。入力欄から離れると最新の内容に切り替わります
           </p>
         </div>
@@ -652,60 +789,63 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
 
           <HighlightInput value={highlight} onChange={setHighlight} />
 
-          <div>
-            <button type="button" onClick={toggleStory} className="text-sm text-neutral-500 underline">
-              {storyOpen ? '− ストーリー日記を閉じる' : '＋ ストーリー日記を書く（任意）'}
-            </button>
-            {storyOpen && (
-              <div className="mt-3">
-                <StorySection
-                  date={date}
-                  value={storyEntries}
-                  onChange={setStoryEntries}
-                  draft={draft}
-                  onDraftChange={updateDraft}
-                  onDraftClose={closeDraft}
-                  onStartNew={startNewDraft}
-                  restored={draftRestored}
-                />
-              </div>
-            )}
-          </div>
-
-          <div>
-            <button
-              type="button"
-              onClick={() => setHealthLogOpen((open) => !open)}
-              className="text-sm text-neutral-500 underline"
+          {/* 任意の記録欄: 体調ログ → ストーリー日記 → 習慣トラッカー, one
+              shared fold (spec 更新履歴 2026-12-25). */}
+          <div className="space-y-3">
+            <CollapsibleSection
+              title="体調ログ"
+              note="（任意）"
+              summary={progressSummary(healthItems)}
+              open={healthLogOpen}
+              onToggle={() => setHealthLogOpen((open) => !open)}
+              stickyTop={stickyTop}
+              onUserOpen={revealFirstEmpty(healthItems)}
             >
-              {healthLogOpen ? '− 体調ログを閉じる' : '＋ 体調ログを書く（任意）'}
-            </button>
-            {healthLogOpen && (
-              <div className="mt-3">
-                <HealthLogSection
-                  key={date}
-                  value={healthLog}
-                  prevValue={prevHealthLog}
-                  onChange={setHealthLog}
-                  customFlagLabels={customFlagLabels}
-                />
-              </div>
-            )}
-          </div>
+              <HealthLogSection
+                key={date}
+                value={healthLog}
+                prevValue={prevHealthLog}
+                onChange={setHealthLog}
+                customFlagLabels={customFlagLabels}
+              />
+            </CollapsibleSection>
 
-          <div>
-            <button
-              type="button"
-              onClick={() => setHabitTrackerOpen((open) => !open)}
-              className="text-sm text-neutral-500 underline"
+            {/* Every way of closing goes through toggleStory (the leave rule). */}
+            <CollapsibleSection
+              title="ストーリー日記"
+              note="（任意）"
+              summary={storySummary(storyEntries)}
+              open={storyOpen}
+              onToggle={toggleStory}
+              stickyTop={stickyTop}
             >
-              {habitTrackerOpen ? '− 習慣トラッカーを閉じる' : '＋ 習慣トラッカーを記録する（任意）'}
-            </button>
-            {habitTrackerOpen && (
-              <div className="mt-3">
-                <HabitTrackerSection date={date} />
-              </div>
-            )}
+              <StorySection
+                value={storyEntries}
+                onChange={setStoryEntries}
+                draft={draft}
+                onDraftChange={editDraft}
+                onDraftClose={closeDraft}
+                onSwitch={switchStoryForm}
+                switchBlocked={pendingSwitch !== null}
+                onDiscardAndSwitch={discardAndSwitch}
+                onKeepEditing={keepEditing}
+                scrollKey={formScrollKey}
+                savedEntryId={savedEntryId}
+                restored={draftRestored}
+              />
+            </CollapsibleSection>
+
+            <CollapsibleSection
+              title="習慣トラッカー"
+              note="（任意）"
+              summary={progressSummary(habitItems)}
+              open={habitTrackerOpen}
+              onToggle={() => setHabitTrackerOpen((open) => !open)}
+              stickyTop={stickyTop}
+              onUserOpen={revealFirstEmpty(habitItems)}
+            >
+              <HabitTrackerSection date={date} data={dailyHabits} />
+            </CollapsibleSection>
           </div>
 
           <p aria-live="polite" className="text-center text-xs text-neutral-400">

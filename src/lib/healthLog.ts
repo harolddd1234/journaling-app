@@ -1,4 +1,4 @@
-import type { CaffeineTimeBand, DailyPageRecord, HealthLog, HealthLogFields } from '@/db/types'
+import type { CaffeineTimeBand, CustomFlagLabel, DailyPageRecord, HealthLog, HealthLogFields } from '@/db/types'
 import { normalizeCustomFlags } from './customFlags'
 
 // Every health-log field. Save, the "is this page empty" check and the daily
@@ -126,6 +126,65 @@ export function applyCaffeineRules<T extends Pick<HealthLogFields, 'caffeineAmou
   return log.caffeineAmount === 0 && log.caffeineLastTimeBand !== undefined
     ? { ...log, caffeineLastTimeBand: undefined }
     : log
+}
+
+// Where each field sits on the daily page (spec 更新履歴 2026-12-25): counted
+// in the closed 体調ログ header ('summary'), inside the sleep diary (never
+// counted: no "not entered" marks there, spec 2026-12-16), or no longer
+// entered. Fails to compile when HEALTH_LOG_KEYS gains a field left out here.
+export const HEALTH_LOG_KEY_GROUPS = {
+  moodScore: 'summary',
+  sleepQuality: 'summary',
+  morningCondition: 'summary',
+  motivation: 'summary',
+  focusScore: 'retired',
+  alcoholAmount: 'summary',
+  caffeineAmount: 'summary',
+  caffeineLastTimeBand: 'summary',
+  customFlags: 'summary',
+  bedTime: 'summary',
+  wakeTime: 'summary',
+  activityStartMinutes: 'sleepDiary',
+  inBedTime: 'sleepDiary',
+  sleepLatencyMin: 'sleepDiary',
+  awakeningsCount: 'sleepDiary',
+  wasoMin: 'sleepDiary',
+} as const satisfies Record<HealthLogKey, 'summary' | 'sleepDiary' | 'retired'>
+
+/** A custom yes/no slot shown on the daily page: switched on and named. */
+export function isShownCustomFlag(flag: CustomFlagLabel): boolean {
+  return flag.visible && flag.label.trim() !== ''
+}
+
+/** One input row; `id` matches the row's `data-field` on the daily page. */
+export interface InputItem {
+  id: string
+  entered: boolean
+}
+
+/**
+ * The 体調ログ inputs counted in its closed header, in screen order (sleep
+ * diary excluded). `unsaved`: carried-over bed/wake times not saved yet; they
+ * count as not entered until saved (user decision 2026-12-25).
+ */
+export function healthLogSummaryItems(
+  log: HealthLog,
+  flagLabels: readonly CustomFlagLabel[],
+  unsaved: ReadonlySet<string>,
+): InputItem[] {
+  const items: InputItem[] = []
+  const add = (id: string, v: unknown) => items.push({ id, entered: v !== undefined && !unsaved.has(id) })
+  add('bedTime', log.bedTime)
+  add('wakeTime', log.wakeTime)
+  for (const f of HEALTH_INPUT_FIELDS) {
+    // Not asked on a 0-cup day (same rule as the input).
+    if (f.key === 'caffeineLastTimeBand' && log.caffeineAmount === 0) continue
+    add(f.key, log[f.key])
+  }
+  flagLabels.forEach((flag, i) => {
+    if (isShownCustomFlag(flag)) items.push({ id: `customFlags.${i}`, entered: (log.customFlags[i] ?? null) !== null })
+  })
+  return items
 }
 
 export function pickHealthLogFields(data: HealthLogFields): HealthLogFields {
