@@ -13,7 +13,7 @@
 
 | 日次ページ | 月次ページ | スケジュール |
 |:---:|:---:|:---:|
-| <img src="docs/images/daily.png" width="240" alt="日次ページ: 今日のハイライトと、朝・午前・午後の出来事を記録したストーリー日記"> | <img src="docs/images/monthly.png" width="240" alt="月次ページ: 今月の目標、改善項目、睡眠時間のグラフ"> | <img src="docs/images/schedule.png" width="240" alt="スケジュール: 理想の1日と実際の過ごし方を左右に並べた表示"> |
+| <img src="docs/images/daily.png" width="240" alt="日次ページ: 今日のハイライトと、朝・午前・午後の出来事を記録したストーリー日記"> | <img src="docs/images/monthly.png" width="240" alt="月次ページ: 直近7日の記録の印と、日ごとの記録の種類を印で示す記録カレンダー"> | <img src="docs/images/schedule.png" width="240" alt="スケジュール: 理想の1日と実際の過ごし方を左右に並べた表示"> |
 
 ## 主な機能
 
