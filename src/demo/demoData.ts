@@ -231,6 +231,9 @@ const WEEKEND_PLAN: readonly [string, number, number, ScheduleItem['marker']][] 
 const DEMO_ROUGH_DAYS = [10, 9] as const
 const DEMO_GAP_DAYS = [5, 4] as const
 const DEMO_FILLED_DAYS = [11, 8, 6, 3] as const
+// 月次ページの記録の印 (2026-12-29): this day keeps only its ひとこと, the
+// 「ひとことのみ」 example. Cut after generating, so the random sequence is unchanged.
+const DEMO_HIGHLIGHT_ONLY_DAY = 6
 
 function recordedDates(today: string, rng: Rng): string[] {
   const out: string[] = []
@@ -255,9 +258,10 @@ const DEMO_ROUGH_PAGES: readonly Pick<DailyPageRecord, 'highlight' | 'morningCon
     morningCondition: 2,
     roughDay: { enteredAt: '', enteredLate: false, bedBand: '2+', wakeBand: '9-10', tags: ['headache', 'fatigue'], cancelledPlans: true },
   },
+  // No 体調 and no ひとこと: after its review it shows the 「振り返り済み」 mark
+  // (月次ページの記録の印, 2026-12-29), and the first day shows 「記録あり」.
   {
     highlight: '',
-    morningCondition: 2,
     roughDay: { enteredAt: '', enteredLate: true, bedBand: '1', wakeBand: '11+', tags: ['sleepiness', 'low_mood'], cancelledPlans: true },
   },
 ]
@@ -271,7 +275,7 @@ function roughDemoPage(today: string, n: number): DailyPageRecord {
     date,
     highlight: spec.highlight,
     storyEntries: [],
-    morningCondition: spec.morningCondition,
+    ...(spec.morningCondition !== undefined && { morningCondition: spec.morningCondition }),
     roughDay: { ...spec.roughDay!, enteredAt },
     updatedAt: enteredAt,
   }
@@ -555,11 +559,16 @@ export function buildDemoData(today: string): ExportData {
   const habits: HabitRecord[] = HABITS.map((h, i) => ({ ...h, habitId: uuid(rng), sortOrder: i }))
   const dates = recordedDates(today, rng)
   const roughDates = new Map(DEMO_ROUGH_DAYS.map((d, n) => [addDays(today, -d), n]))
+  const highlightOnlyDate = addDays(today, -DEMO_HIGHLIGHT_ONLY_DAY)
   const dailyPages = dates.map((date, i) => {
     // Generated anyway, so the random sequence (and every later demo row) is unchanged.
     const page = dailyPage(rng, date, i / Math.max(1, dates.length - 1))
     const n = roughDates.get(date)
-    return n === undefined ? page : roughDemoPage(today, n)
+    if (n !== undefined) return roughDemoPage(today, n)
+    if (date === highlightOnlyDate) {
+      return { date, highlight: page.highlight, storyEntries: [], updatedAt: page.updatedAt }
+    }
+    return page
   })
   const { patterns, days } = schedule(rng, today)
   return {

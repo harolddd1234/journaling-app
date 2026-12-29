@@ -6,6 +6,7 @@ import { RECOVERY_GAP_SINCE } from '@/lib/constants'
 import { isContentEmpty, toDailyContent } from '@/lib/dailyPageDiff'
 import { todayStr } from '@/lib/date'
 import { IS_DEMO } from '@/lib/demo'
+import { dayContentKind, recordMarkFor, type DayContentKind, type RecordMark } from '@/lib/recordMarks'
 import { computeRoughPeriods, type PageMark, type RoughPeriod } from '@/lib/roughPeriods'
 
 /** What the 振り返り screens show of one day. */
@@ -13,6 +14,8 @@ export interface DayBrief {
   roughDay: RoughDay | undefined
   morningCondition: number | undefined
   highlight: string
+  /** For the monthly marks (月次ページの記録の印, 2026-12-29). */
+  content: DayContentKind
 }
 
 export interface RoughPeriodsState {
@@ -50,8 +53,19 @@ export function useRoughPeriods(): RoughPeriodsState | undefined {
       const c = toDailyContent(p)
       if (isContentEmpty(c)) continue
       marks.push({ date: p.date, rough: c.roughDay !== undefined })
-      days.set(p.date, { roughDay: c.roughDay, morningCondition: c.morningCondition, highlight: c.highlight })
+      days.set(p.date, {
+        roughDay: c.roughDay,
+        morningCondition: c.morningCondition,
+        highlight: c.highlight,
+        content: dayContentKind(c),
+      })
     }
     return { today, periods: computeRoughPeriods(marks, GAP_SINCE, today), reviews, days }
   }, [pages, reviews, today])
+}
+
+/** The monthly mark of one day (月次ページの記録の印). Days without a page are 'none' content. */
+export function recordMarkIn(state: RoughPeriodsState, date: string): RecordMark {
+  const content = state.days.get(date)?.content ?? 'none'
+  return recordMarkFor(date, state.today, content, state.periods, state.reviews)
 }

@@ -222,6 +222,7 @@ function App() {
       {view === 'monthly' && (
         <MonthlyPage
           monthId={monthId}
+          roughState={roughState}
           onChangeMonth={setMonthId}
           onOpenSettings={() => setView('settings')}
           onOpenAppSettings={() => setView('appSettings')}
@@ -241,6 +242,9 @@ function App() {
             setView('daily')
           }}
           onOpenDailyDate={(d) => {
+            // From the marks, the 記録カレンダー and the habit tracker, all
+            // low on the page: open the day from its top (2026-12-29).
+            window.scrollTo(0, 0)
             setDate(d)
             setView('daily')
           }}

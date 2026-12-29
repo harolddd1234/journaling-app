@@ -15,9 +15,15 @@ import { HabitTrackerGrid } from './HabitTrackerGrid'
 import { GoalsList } from './GoalsList'
 import { ImprovementMetrics } from './ImprovementMetrics'
 import { HealthLogSummary } from './HealthLogSummary'
+import { RecordCalendar } from './RecordCalendar'
+import type { RoughPeriodsState } from '@/hooks/useRoughPeriods'
+
+const ICON_BUTTON = 'flex h-11 w-11 items-center justify-center text-neutral-400'
 
 interface MonthlyPageProps {
   monthId: string
+  /** 不調期間・振り返り and each day's content, read once in App (月次ページの記録の印). */
+  roughState: RoughPeriodsState | undefined
   onChangeMonth: (monthId: string) => void
   onOpenSettings: () => void
   onOpenAppSettings: () => void
@@ -32,6 +38,7 @@ interface MonthlyPageProps {
 
 export function MonthlyPage({
   monthId,
+  roughState,
   onChangeMonth,
   onOpenSettings,
   onOpenAppSettings,
@@ -86,35 +93,30 @@ export function MonthlyPage({
           space-y-6(大セクション同士の間隔)とは別の、より密着した間隔にする
           (UI/UXレビュー: 対等な大セクションに見えてしまうのを避けるため)。 */}
       <div className="space-y-1">
-        <div className="flex items-center justify-between">
-          <WeeklyDots />
-          <div className="flex items-center gap-2">
-            {/* 反応時間テスト (2026-12-16) */}
-            <button type="button" onClick={onOpenPvt} aria-label="反応テスト" className="-m-2 p-2 text-neutral-400">
-              ⚡
-            </button>
-            {/* 読書メモ (2026-12-14) */}
-            <button type="button" onClick={onOpenReading} aria-label="読書メモ" className="-m-2 p-2 text-neutral-400">
-              📚
-            </button>
-            {/* 理想と現状のスケジュール (2026-11-17)。-m-2 p-2 で見た目を変えず
-                タップ領域だけ広げる(既存の×ボタン等と同じ手法)。 */}
-            <button
-              type="button"
-              onClick={onOpenSchedule}
-              aria-label="スケジュール"
-              className="-m-2 p-2 text-neutral-400"
-            >
-              🕐
-            </button>
-            {/* 振り返りの一覧 (2026-12-29). No count badge (spec: 催促しない). */}
-            <button type="button" onClick={onOpenReviews} aria-label="振り返り" className="-m-2 p-2 text-neutral-400">
-              🌱
-            </button>
-            <button type="button" onClick={onOpenAppSettings} aria-label="設定" className="-m-2 p-2 text-neutral-400">
-              ⚙
-            </button>
-          </div>
+        {/* 直近7日の印 (2026-12-29): each one opens its day. The icons moved
+            to their own row below, 44px each with no overlap (they used to
+            reach into each other with -m-2 p-2, UI/UX review). */}
+        <WeeklyDots state={roughState} onOpenDate={onOpenDailyDate} />
+        <div className="flex justify-end">
+          {/* 反応時間テスト (2026-12-16) */}
+          <button type="button" onClick={onOpenPvt} aria-label="反応テスト" className={ICON_BUTTON}>
+            ⚡
+          </button>
+          {/* 読書メモ (2026-12-14) */}
+          <button type="button" onClick={onOpenReading} aria-label="読書メモ" className={ICON_BUTTON}>
+            📚
+          </button>
+          {/* 理想と現状のスケジュール (2026-11-17) */}
+          <button type="button" onClick={onOpenSchedule} aria-label="スケジュール" className={ICON_BUTTON}>
+            🕐
+          </button>
+          {/* 振り返りの一覧 (2026-12-29). No count badge (spec: 催促しない). */}
+          <button type="button" onClick={onOpenReviews} aria-label="振り返り" className={ICON_BUTTON}>
+            🌱
+          </button>
+          <button type="button" onClick={onOpenAppSettings} aria-label="設定" className={ICON_BUTTON}>
+            ⚙
+          </button>
         </div>
 
         {dailyMessage !== undefined && (
@@ -170,6 +172,8 @@ export function MonthlyPage({
         onClose={() => setMessageModalOpen(false)}
       />
 
+      {/* ［今日を記録する］のすぐ下 (2026-12-29、実機確認のあとユーザーの指示). */}
+      <RecordCalendar monthId={monthId} state={roughState} onOpenDate={onOpenDailyDate} />
       <GoalsList monthId={monthId} monthlyPage={monthlyPage} onOpenGoalDetail={onOpenGoalDetail} />
       <ImprovementMetrics monthId={monthId} monthlyPage={monthlyPage} metricsLimit={metricsLimit} />
       <HealthLogSummary />

@@ -59,6 +59,14 @@ export function addDays(dateStr: string, delta: number): string {
   return toDateStr(d)
 }
 
+const WEEKDAY_LABELS = ['日', '月', '火', '水', '木', '金', '土'] as const
+
+/** 日〜土 of a YYYY-MM-DD day. */
+export function weekdayLabel(dateStr: string): string {
+  const [year, month, day] = dateStr.split('-').map(Number)
+  return WEEKDAY_LABELS[new Date(year, month - 1, day).getDay()]
+}
+
 export function calendarDayDiff(fromDateStr: string, toDateStrValue: string): number {
   const [fy, fm, fd] = fromDateStr.split('-').map(Number)
   const [ty, tm, td] = toDateStrValue.split('-').map(Number)

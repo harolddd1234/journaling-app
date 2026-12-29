@@ -6,6 +6,7 @@ import { JournalDB } from '@/db/schema'
 import { parseImportText } from '@/features/importData/importData'
 import { addDays } from '@/lib/date'
 import { isContentEmpty, toDailyContent } from '@/lib/dailyPageDiff'
+import { dayContentKind, recentDays, recordMarkFor } from '@/lib/recordMarks'
 import { computeRoughPeriods, uncoveredChunks } from '@/lib/roughPeriods'
 
 // Spec 更新履歴「◎ ポートフォリオ用のデモ版」: テスト
@@ -26,6 +27,24 @@ describe('buildDemoData', () => {
       ])
       expect(uncoveredChunks(periods[0], data.recoveryReviews)).toEqual([])
       expect(uncoveredChunks(periods[1], data.recoveryReviews)).toHaveLength(1)
+    }
+  })
+
+  // 月次ページの記録の印 (2026-12-29): every kind of mark shows in the last 2 weeks.
+  it('shows all five monthly marks within the last 14 days', () => {
+    for (const today of [TODAY, '2027-03-01', '2027-07-15']) {
+      const data = buildDemoData(today)
+      const contents = data.dailyPages.map((p) => ({ date: p.date, c: toDailyContent(p) })).filter((x) => !isContentEmpty(x.c))
+      const periods = computeRoughPeriods(
+        contents.map((x) => ({ date: x.date, rough: x.c.roughDay !== undefined })),
+        null,
+        today,
+      )
+      const kinds = new Map(contents.map((x) => [x.date, dayContentKind(x.c)]))
+      const marks = recentDays(today, 14).map((d) =>
+        recordMarkFor(d, today, kinds.get(d) ?? 'none', periods, data.recoveryReviews),
+      )
+      expect(new Set(marks), today).toEqual(new Set(['filled', 'highlightOnly', 'rough', 'reviewed', 'none']))
     }
   })
 
