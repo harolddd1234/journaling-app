@@ -1,7 +1,8 @@
-import type { HealthLogFields, StoryEntry } from '@/db/types'
+import type { HealthLogFields, RoughDay, StoryEntry } from '@/db/types'
 import { customFlagsForStorage } from './customFlags'
 import { HEALTH_LOG_KEYS, applyCaffeineRules, isHealthLogEmpty, pickHealthLogFields, type HealthLogKey } from './healthLog'
 import { normalizeStoryEntries } from './storyEntry'
+import { normalizeRoughDay } from './roughDay'
 import { sameValue } from './sameValue'
 
 // Field-level saving of a daily page and telling our own saves apart from
@@ -11,8 +12,13 @@ import { sameValue } from './sameValue'
 // customFlags omitted when empty, normalized story entries), so a value that
 // only differs by that shaping never counts as a change.
 
-/** A daily page's user content in storage form (no date/updatedAt/sync fields). */
-export type DailyContent = { highlight: string; storyEntries: StoryEntry[] } & HealthLogFields
+/**
+ * A daily page's user content in storage form (no date/updatedAt/sync fields).
+ * roughDay is carried (it keeps a page from counting as empty) but is not a
+ * DAILY_CONTENT_KEYS field: the daily page never writes it, only the
+ * 不調日モード screen does (saveRoughDay), so opening the page can't drop it.
+ */
+export type DailyContent = { highlight: string; storyEntries: StoryEntry[]; roughDay?: RoughDay } & HealthLogFields
 
 export type DailyContentKey = 'highlight' | 'storyEntries' | HealthLogKey
 
@@ -28,11 +34,14 @@ export function toDailyContent(raw: unknown, nowIso: string = COMPARE_NOW): Dail
   const src = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>
   const health = applyCaffeineRules(pickHealthLogFields(src as HealthLogFields))
   health.customFlags = customFlagsForStorage(health.customFlags)
-  return {
+  const out: DailyContent = {
     ...health,
     highlight: typeof src.highlight === 'string' ? src.highlight.trim() : '',
     storyEntries: normalizeStoryEntries(src.storyEntries, nowIso).entries,
   }
+  const roughDay = normalizeRoughDay(src.roughDay)
+  if (roughDay) out.roughDay = roughDay
+  return out
 }
 
 /** Fields whose value differs (undefined in the result = clear that field). */
@@ -47,7 +56,7 @@ export function sameContent(a: DailyContent, b: DailyContent): boolean {
 }
 
 export function isContentEmpty(c: DailyContent): boolean {
-  return c.highlight === '' && c.storyEntries.length === 0 && isHealthLogEmpty(c)
+  return c.highlight === '' && c.storyEntries.length === 0 && c.roughDay === undefined && isHealthLogEmpty(c)
 }
 
 /**

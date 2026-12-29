@@ -5,11 +5,30 @@ import { EXPORT_TABLE_NAMES } from '@/db/export'
 import { JournalDB } from '@/db/schema'
 import { parseImportText } from '@/features/importData/importData'
 import { addDays } from '@/lib/date'
+import { isContentEmpty, toDailyContent } from '@/lib/dailyPageDiff'
+import { computeRoughPeriods, uncoveredChunks } from '@/lib/roughPeriods'
 
 // Spec 更新履歴「◎ ポートフォリオ用のデモ版」: テスト
 const TODAY = '2026-12-20'
 
 describe('buildDemoData', () => {
+  // 不調日モードと振り返り (2026-12-29): only the made-up examples, on any day.
+  it('has exactly the two example periods: one reviewed, one left to review', () => {
+    for (const today of [TODAY, '2027-03-01', '2027-07-15']) {
+      const data = buildDemoData(today)
+      const marks = data.dailyPages
+        .filter((p) => !isContentEmpty(toDailyContent(p)))
+        .map((p) => ({ date: p.date, rough: p.roughDay !== undefined }))
+      const periods = computeRoughPeriods(marks, null, today)
+      expect(periods.map((p) => [p.start, p.end, p.hasRough]), today).toEqual([
+        [addDays(today, -10), addDays(today, -9), true],
+        [addDays(today, -5), addDays(today, -4), false],
+      ])
+      expect(uncoveredChunks(periods[0], data.recoveryReviews)).toEqual([])
+      expect(uncoveredChunks(periods[1], data.recoveryReviews)).toHaveLength(1)
+    }
+  })
+
   it('is deterministic for the same day (ids and timestamps included)', () => {
     expect(JSON.stringify(buildDemoData(TODAY))).toBe(JSON.stringify(buildDemoData(TODAY)))
   })
@@ -47,8 +66,8 @@ describe('buildDemoData', () => {
 
   it('passes the import validation with no warning and no change', () => {
     const data = buildDemoData(TODAY)
-    const text = JSON.stringify({ schemaVersion: 13, exportedAt: `${TODAY}T00:00:00.000Z`, data })
-    const parsed = parseImportText(text, text.length, 13, new Date(`${TODAY}T12:00:00`))
+    const text = JSON.stringify({ schemaVersion: 14, exportedAt: `${TODAY}T00:00:00.000Z`, data })
+    const parsed = parseImportText(text, text.length, 14, new Date(`${TODAY}T12:00:00`))
     expect(parsed.warnings).toEqual([])
     // Round-trips through JSON (drops undefined keys) before comparing. The
     // import freezes every schedule day before the file's export day

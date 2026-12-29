@@ -14,6 +14,7 @@ import type {
   PvtSlot,
   PvtTrial,
   ReadingNoteRecord,
+  RecoveryReviewRecord,
   ScheduleDayRecord,
   ScheduleItem,
   SchedulePatternRecord,
@@ -223,16 +224,80 @@ const WEEKEND_PLAN: readonly [string, number, number, ScheduleItem['marker']][] 
 // --- builders ----------------------------------------------------------------------
 
 /** Dates with a daily page: the last DEMO_DAYS days before today, minus a few gaps 3+ days back. */
+// 不調日モードと振り返り (2026-12-29): the made-up examples, as days before
+// today. Two 不調日モード days with their review, and two page-less days
+// left to review (the 「ふり返れる期間」 example). The days around them always
+// have a page, and random gaps never run two days, so no other period appears.
+const DEMO_ROUGH_DAYS = [10, 9] as const
+const DEMO_GAP_DAYS = [5, 4] as const
+const DEMO_FILLED_DAYS = [11, 8, 6, 3] as const
+
 function recordedDates(today: string, rng: Rng): string[] {
   const out: string[] = []
+  let prevGap: boolean = false
   for (let i = DEMO_DAYS; i >= 1; i--) {
     const date = addDays(today, -i)
-    const gap = rng() < 0.08
+    const random = rng() < 0.08
+    const forced = (DEMO_GAP_DAYS as readonly number[]).includes(i)
+    const kept = (DEMO_FILLED_DAYS as readonly number[]).includes(i) || (DEMO_ROUGH_DAYS as readonly number[]).includes(i)
     // Yesterday and the day before are always filled: no 「しばらく空きました」 banner.
-    if (gap && i >= 3) continue
+    const gap: boolean = forced || (random && i >= 3 && !kept && !prevGap)
+    prevGap = gap
+    if (gap) continue
     out.push(date)
   }
   return out
+}
+
+const DEMO_ROUGH_PAGES: readonly Pick<DailyPageRecord, 'highlight' | 'morningCondition' | 'roughDay'>[] = [
+  {
+    highlight: '朝から頭が重く、仕事を休んだ',
+    morningCondition: 2,
+    roughDay: { enteredAt: '', enteredLate: false, bedBand: '2+', wakeBand: '9-10', tags: ['headache', 'fatigue'], cancelledPlans: true },
+  },
+  {
+    highlight: '',
+    morningCondition: 2,
+    roughDay: { enteredAt: '', enteredLate: true, bedBand: '1', wakeBand: '11+', tags: ['sleepiness', 'low_mood'], cancelledPlans: true },
+  },
+]
+
+function roughDemoPage(today: string, n: number): DailyPageRecord {
+  const date = addDays(today, -DEMO_ROUGH_DAYS[n])
+  const spec = DEMO_ROUGH_PAGES[n]
+  // The second day was filled in the next evening (enteredLate).
+  const enteredAt = n === 0 ? at(date, 10, 5) : at(addDays(date, 1), 20, 30)
+  return {
+    date,
+    highlight: spec.highlight,
+    storyEntries: [],
+    morningCondition: spec.morningCondition,
+    roughDay: { ...spec.roughDay!, enteredAt },
+    updatedAt: enteredAt,
+  }
+}
+
+function recoveryReviews(today: string): RecoveryReviewRecord[] {
+  const start = addDays(today, -DEMO_ROUGH_DAYS[0])
+  const end = addDays(today, -DEMO_ROUGH_DAYS[1])
+  const written = new Date(`${addDays(end, 1)}T21:10:00`).toISOString()
+  return [
+    {
+      id: 'demo-review-1',
+      periodStart: start,
+      periodEnd: end,
+      createdAt: written,
+      updatedAt: written,
+      onsetDate: addDays(start, -1),
+      onsetTimeSlot: 'evening',
+      signTags: ['sleepiness', 'want_cancel'],
+      signs: '前の晩、寝る前までスマホを見ていて、なかなか寝つけなかった。',
+      restActivities: '昼まで横になり、午後は少し散歩した。',
+      recoveryTriggers: '早めに寝て、朝の光を浴びたら少し楽になった。',
+      nextTime: '寝る1時間前にスマホを別の部屋に置く',
+      externalClues: 'スクリーンタイムが前日だけ4時間を超えていた。',
+    },
+  ]
 }
 
 function storyEntry(rng: Rng, date: string, slot: 'morning' | 'forenoon' | 'afternoon' | 'evening'): StoryEntry {
@@ -489,7 +554,13 @@ export function buildDemoData(today: string): ExportData {
   const rng = makeRng(SEED)
   const habits: HabitRecord[] = HABITS.map((h, i) => ({ ...h, habitId: uuid(rng), sortOrder: i }))
   const dates = recordedDates(today, rng)
-  const dailyPages = dates.map((date, i) => dailyPage(rng, date, i / Math.max(1, dates.length - 1)))
+  const roughDates = new Map(DEMO_ROUGH_DAYS.map((d, n) => [addDays(today, -d), n]))
+  const dailyPages = dates.map((date, i) => {
+    // Generated anyway, so the random sequence (and every later demo row) is unchanged.
+    const page = dailyPage(rng, date, i / Math.max(1, dates.length - 1))
+    const n = roughDates.get(date)
+    return n === undefined ? page : roughDemoPage(today, n)
+  })
   const { patterns, days } = schedule(rng, today)
   return {
     habits,
@@ -512,5 +583,6 @@ export function buildDemoData(today: string): ExportData {
     scheduleDays: days,
     readingNotes: readingNotes(rng, today),
     pvtSessions: pvtSessions(rng, today),
+    recoveryReviews: recoveryReviews(today),
   }
 }

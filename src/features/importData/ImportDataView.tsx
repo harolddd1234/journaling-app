@@ -34,6 +34,7 @@ const TABLE_LABELS: Record<ExportTableName, string> = {
   scheduleDays: 'スケジュールの記録',
   readingNotes: '読書メモ',
   pvtSessions: '反応テスト',
+  recoveryReviews: '振り返り',
 }
 
 function effectiveSelection(selection: ImportSelection, parsed: ParsedImport): ImportSelection {
@@ -298,7 +299,7 @@ export function ImportDataView({ onBack }: ImportDataViewProps) {
               ) : (
                 <ul className="space-y-1.5">
                   {previewNames.map((n) =>
-                    diff[n].total === 0 ? null : n === 'appSettings' ? (
+                    diff[n].total === 0 && !diff[n].skipped ? null : n === 'appSettings' ? (
                       <li key={n} className="text-xs">
                         アプリ設定（習慣・改善項目の表示上限、睡眠の目標時刻、あり/なしラベル）を、すべてファイルの内容に置き換えます。
                       </li>
@@ -307,6 +308,7 @@ export function ImportDataView({ onBack }: ImportDataViewProps) {
                         <span>{TABLE_LABELS[n]}</span>
                         <span>
                           新規 {diff[n].create} / 上書き {diff[n].update}
+                          {diff[n].skipped ? `（期間が重なる ${diff[n].skipped} 件は取り込みません）` : ''}
                         </span>
                       </li>
                     ),
@@ -365,11 +367,12 @@ export function ImportDataView({ onBack }: ImportDataViewProps) {
               <p className="font-medium">インポートが完了しました。</p>
               <ul className="mt-2 space-y-1 text-xs">
                 {EXPORT_TABLE_NAMES.map((n) =>
-                  applied[n].total === 0 ? null : (
+                  applied[n].total === 0 && !applied[n].skipped ? null : (
                     <li key={n} className="flex justify-between">
                       <span>{TABLE_LABELS[n]}</span>
                       <span>
                         新規 {applied[n].create} / 上書き {applied[n].update}
+                        {applied[n].skipped ? `（期間が重なる ${applied[n].skipped} 件は取り込みませんでした）` : ''}
                       </span>
                     </li>
                   ),

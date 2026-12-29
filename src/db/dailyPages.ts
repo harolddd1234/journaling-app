@@ -10,6 +10,8 @@ import {
   type DailyContentKey,
 } from '@/lib/dailyPageDiff'
 import { normalizeStoryEntries } from '@/lib/storyEntry'
+import { applyRoughPatch, newRoughDay, normalizeRoughDay, type RoughDayPatch } from '@/lib/roughDay'
+import { sameValue } from '@/lib/sameValue'
 import type { DailyPageRecord, HealthLogFields, StoryEntry } from './types'
 
 // storyEntries always goes through normalizeStoryEntries on the way in and
@@ -76,6 +78,58 @@ export async function saveDailyPage(date: string, data: DailyPageInput, opts: Sa
   })
 }
 
+/**
+ * Writes the given content fields as they are (the 不調日モード screen's 体調・
+ * ひとこと), in one transaction with the read; no change -> no write. Deletes
+ * the row when nothing is left. morningCondition undefined clears it.
+ */
+export async function patchDailyFields(
+  date: string,
+  fields: Partial<Pick<DailyContent, 'highlight' | 'morningCondition'>>,
+): Promise<void> {
+  const nowIso = new Date().toISOString()
+  await db.transaction('rw', db.dailyPages, async () => {
+    const raw = await db.dailyPages.get(date)
+    const current = toDailyContent(raw)
+    const next = toDailyContent({ ...current, ...fields })
+    const changes = diffContent(current, next) as Record<string, unknown>
+    if (Object.keys(changes).length === 0) return
+    if (isContentEmpty({ ...current, ...changes } as DailyContent)) {
+      if (raw) await db.dailyPages.delete(date)
+      return
+    }
+    await db.dailyPages.upsert(date, { ...changes, updatedAt: nowIso })
+  })
+}
+
+/**
+ * One tap in 不調日モード (spec 更新履歴 2026-12-29「保存」): creates the
+ * roughDay on the first tap (enteredAt/enteredLate fixed then) and applies the
+ * patch onto the DB's current value. An empty patch only creates it.
+ */
+export async function saveRoughDay(date: string, patch: RoughDayPatch = {}, now: Date = new Date()): Promise<void> {
+  await db.transaction('rw', db.dailyPages, async () => {
+    const raw = await db.dailyPages.get(date)
+    const current = normalizeRoughDay(raw?.roughDay)
+    const next = applyRoughPatch(current, newRoughDay(date, now), patch)
+    if (current && sameValue(current, next)) return
+    await db.dailyPages.upsert(date, { roughDay: next, updatedAt: now.toISOString() })
+  })
+}
+
+/** 「不調日モードの記録を消す」: removes roughDay only (体調・ひとこと stay). */
+export async function deleteRoughDay(date: string): Promise<void> {
+  const nowIso = new Date().toISOString()
+  await db.transaction('rw', db.dailyPages, async () => {
+    const raw = await db.dailyPages.get(date)
+    if (!raw || raw.roughDay === undefined) return
+    const rest = toDailyContent(raw)
+    delete rest.roughDay
+    if (isContentEmpty(rest)) await db.dailyPages.delete(date)
+    else await db.dailyPages.upsert(date, { roughDay: undefined, updatedAt: nowIso })
+  })
+}
+
 export async function getRecentDailyPages(days: number): Promise<DailyPageRecord[]> {
   const start = addDays(todayStr(), -(days - 1))
   return db.dailyPages.where('date').aboveOrEqual(start).toArray()
@@ -88,22 +142,27 @@ export async function getDailyPagesInRange(
   return db.dailyPages.where('date').between(startDate, endDate, true, true).toArray()
 }
 
-export async function getLastHighlightDate(): Promise<string | null> {
+export async function getLastRecordedDate(): Promise<string | null> {
   // Filtered on highlight, not just record existence: a day can now have a
   // saved row from gratitude/story/mood alone (autosave), which must not
   // count as "wrote a highlight" for the soft-reminder streak calculation.
   // filter() sees the raw row (the reading hook hasn't run yet), and a
   // field-level save can leave a row without highlight.
+  // A 不調日モード day counts too, ひとこと or not (spec 更新履歴 2026-12-29).
   const last = await db.dailyPages
     .orderBy('date')
     .reverse()
-    .filter((r) => typeof r.highlight === 'string' && r.highlight.trim() !== '')
+    .filter(
+      (r) =>
+        (typeof r.highlight === 'string' && r.highlight.trim() !== '') ||
+        (typeof r.roughDay === 'object' && r.roughDay !== null),
+    )
     .first()
   return last ? last.date : null
 }
 
 export async function getDaysSinceLastHighlight(todayDateStr: string): Promise<number | null> {
-  const lastDate = await getLastHighlightDate()
+  const lastDate = await getLastRecordedDate()
   if (lastDate === null) return null
   return calendarDayDiff(lastDate, todayDateStr)
 }

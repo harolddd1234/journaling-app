@@ -421,6 +421,7 @@ describe('selection & range helpers', () => {
     scheduleDays: [],
     readingNotes: [{ id: 'n1', title: '本', progress: 10, createdAt: '', updatedAt: '' }],
     pvtSessions: [],
+    recoveryReviews: [],
   }
 
   it('availableDateBounds spans dailyPages + habitResults', () => {

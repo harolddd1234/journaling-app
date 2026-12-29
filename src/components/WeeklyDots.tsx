@@ -8,7 +8,7 @@ export function WeeklyDots() {
   const recentPages = useLiveQuery(() => getRecentDailyPages(DAYS), [])
   // Filtered on highlight, not just record existence: a day can have a saved
   // row from mood/health fields alone, which must not count as "recorded"
-  // here (mirrors getLastHighlightDate's rule).
+  // here (the 「しばらく空きました」 rule, getLastRecordedDate, also counts 不調日モード days; the dots stay highlight-only until 機能C).
   const recordedDates = new Set(
     (recentPages ?? []).filter((p) => p.highlight.trim() !== '').map((p) => p.date),
   )

@@ -40,5 +40,13 @@ export const FULL_DAILY_PAGE: Required<DailyPageRecord> = {
   sleepLatencyMin: 0,
   awakeningsCount: 2,
   wasoMin: 30,
+  roughDay: {
+    enteredAt: '2026-10-14T10:05:00.000+09:00',
+    enteredLate: true,
+    bedBand: '1',
+    wakeBand: '9-10',
+    tags: ['headache', 'low_mood'],
+    cancelledPlans: true,
+  },
   updatedAt: '2026-10-14T12:00:00.000Z',
 }

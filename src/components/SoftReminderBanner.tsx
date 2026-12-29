@@ -2,12 +2,15 @@ import { useSoftReminderBanner } from '@/hooks/useSoftReminderBanner'
 
 interface SoftReminderBannerProps {
   onOpenDaily: () => void
+  // True while today's page shows the 振り返り card (spec 2026-12-29): one
+  // nudge at a time.
+  suppressed?: boolean
 }
 
-export function SoftReminderBanner({ onOpenDaily }: SoftReminderBannerProps) {
+export function SoftReminderBanner({ onOpenDaily, suppressed = false }: SoftReminderBannerProps) {
   const { visible, dismiss } = useSoftReminderBanner()
 
-  if (!visible) return null
+  if (!visible || suppressed) return null
 
   return (
     <div

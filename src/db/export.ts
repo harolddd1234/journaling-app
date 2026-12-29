@@ -9,6 +9,7 @@ import type {
   MonthlyPageRecord,
   PvtSessionRecord,
   ReadingNoteRecord,
+  RecoveryReviewRecord,
   ScheduleDayRecord,
   SchedulePatternRecord,
 } from './types'
@@ -20,6 +21,7 @@ import type {
 // schedulePatterns/scheduleDays added 2026-11-17 (schemaVersion 9).
 // readingNotes added 2026-12-14 (schemaVersion 12).
 // pvtSessions added 2026-12-16 (schemaVersion 13).
+// recoveryReviews added 2026-12-29 (schemaVersion 14).
 export const EXPORT_TABLE_NAMES = [
   'habits',
   'monthlyPages',
@@ -30,6 +32,7 @@ export const EXPORT_TABLE_NAMES = [
   'scheduleDays',
   'readingNotes',
   'pvtSessions',
+  'recoveryReviews',
 ] as const
 
 export type ExportTableName = (typeof EXPORT_TABLE_NAMES)[number]
@@ -47,6 +50,7 @@ interface ExportRowTypes {
   scheduleDays: ScheduleDayRecord
   readingNotes: ReadingNoteRecord
   pvtSessions: PvtSessionRecord
+  recoveryReviews: RecoveryReviewRecord
 }
 
 export type ExportData = { [K in ExportTableName]: ExportRowTypes[K][] }
@@ -71,8 +75,18 @@ export async function exportAllData(): Promise<ExportData> {
   // Rows are stripped of the cloud-sync bookkeeping fields (see syncFields).
   const all = <T extends object>(rows: Promise<T[]>) => rows.then((r) => r.map(stripSyncFields))
   return db.transaction('r', exportTables(), async () => {
-    const [habits, monthlyPages, dailyPages, habitResults, settingsRows, schedulePatterns, scheduleDays, readingNotes, pvtSessions] =
-      await Promise.all([
+    const [
+      habits,
+      monthlyPages,
+      dailyPages,
+      habitResults,
+      settingsRows,
+      schedulePatterns,
+      scheduleDays,
+      readingNotes,
+      pvtSessions,
+      recoveryReviews,
+    ] = await Promise.all([
         all(db.habits.toArray()),
         all(db.monthlyPages.toArray()),
         all(db.dailyPages.toArray()),
@@ -82,6 +96,7 @@ export async function exportAllData(): Promise<ExportData> {
         all(db.scheduleDays.toArray()),
         all(db.readingNotes.toArray()),
         all(db.pvtSessions.toArray()),
+        all(db.recoveryReviews.toArray()),
       ])
     // The 睡眠の質 anchors dates are code constants, never stored (spec
     // 2026-12-16); the external analysis reads them from the settings row.
@@ -100,6 +115,7 @@ export async function exportAllData(): Promise<ExportData> {
       scheduleDays,
       readingNotes,
       pvtSessions,
+      recoveryReviews,
     }
   })
 }

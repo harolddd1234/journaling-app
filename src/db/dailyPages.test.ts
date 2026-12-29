@@ -3,7 +3,7 @@ import { db } from '@/db/schema'
 import { calendarDayDiff } from '@/lib/date'
 import { HEALTH_LOG_KEYS } from '@/lib/healthLog'
 import { FULL_DAILY_PAGE } from '@/test/fullDailyPage'
-import { getDailyPage, getDaysSinceLastHighlight, saveDailyPage } from './dailyPages'
+import { deleteRoughDay, getDailyPage, getDaysSinceLastHighlight, patchDailyFields, saveDailyPage, saveRoughDay } from './dailyPages'
 import { exportAllData } from './export'
 import { stripSyncFields } from './syncFields'
 
@@ -14,6 +14,9 @@ beforeEach(async () => {
 describe('saveDailyPage', () => {
   it('round-trips every field', async () => {
     const { date, updatedAt: _updatedAt, ...data } = FULL_DAILY_PAGE
+    // roughDay is written only by the 不調日モード screen (saveRoughDay); the
+    // daily page's save keeps whatever the row has.
+    await db.dailyPages.put({ date, highlight: '', storyEntries: [], roughDay: data.roughDay, updatedAt: '' })
     await saveDailyPage(date, data)
     // The cloud-sync addon adds owner/realmId on every put; not user data.
     const { updatedAt, ...saved } = stripSyncFields((await getDailyPage(date))!)
@@ -25,6 +28,7 @@ describe('saveDailyPage', () => {
   // renaming one breaks it silently.
   it('keeps the stored (= exported) key names stable', async () => {
     const { date, ...data } = FULL_DAILY_PAGE
+    await db.dailyPages.put({ date, highlight: '', storyEntries: [], roughDay: data.roughDay, updatedAt: '' })
     await saveDailyPage(date, data)
     const exported = (await exportAllData()).dailyPages[0]
     expect(Object.keys(exported).sort()).toEqual(
@@ -50,6 +54,8 @@ describe('saveDailyPage', () => {
         'sleepLatencyMin',
         'awakeningsCount',
         'wasoMin',
+        // 不調日モード (2026-12-29)
+        'roughDay',
       ].sort(),
     )
   })
@@ -128,5 +134,58 @@ describe('getDaysSinceLastHighlight (soft-reminder input)', () => {
     await saveDailyPage('2026-09-01', { highlight: 'a' })
     await saveDailyPage('2026-09-03', { highlight: 'b' })
     expect(await getDaysSinceLastHighlight('2026-09-05')).toBe(2)
+  })
+})
+
+// 不調日モード (spec 更新履歴 2026-12-29).
+describe('saveRoughDay', () => {
+  const date = '2026-12-17'
+
+  it('creates roughDay on the first tap, fixing enteredAt/enteredLate then', async () => {
+    await saveRoughDay(date, {}, new Date(2026, 11, 18, 1, 0))
+    const first = (await getDailyPage(date))!.roughDay!
+    expect(first).toMatchObject({ enteredLate: true, bedBand: null, wakeBand: null, tags: [], cancelledPlans: null })
+    // Device-local time with its offset (like the reaction test), not UTC Z.
+    expect(first.enteredAt).toMatch(/^2026-12-18T01:00:00\.000[+-]\d{2}:\d{2}$/)
+    await saveRoughDay(date, { tagOn: 'fatigue' }, new Date(2026, 11, 20, 9, 0))
+    await saveRoughDay(date, { tagOn: 'headache', bedBand: '1' }, new Date(2026, 11, 20, 9, 1))
+    const later = (await getDailyPage(date))!.roughDay!
+    expect(later.enteredAt).toBe(first.enteredAt)
+    expect(later.enteredLate).toBe(true)
+    expect(later.tags).toEqual(['headache', 'fatigue']) // table order
+    expect(later.bedBand).toBe('1')
+  })
+
+  it('is not late when saved on the page day', async () => {
+    await saveRoughDay(date, {}, new Date(2026, 11, 17, 23, 59))
+    expect((await getDailyPage(date))!.roughDay!.enteredLate).toBe(false)
+  })
+
+  it('keeps a page holding only a roughDay, and the daily page save never drops it', async () => {
+    await saveRoughDay(date, { cancelledPlans: true })
+    expect(await getDailyPage(date)).toBeDefined()
+    // The daily page knows nothing of roughDay: writing and clearing a highlight keeps it.
+    await saveDailyPage(date, { highlight: 'メモ' })
+    await saveDailyPage(date, { highlight: '' })
+    expect((await getDailyPage(date))!.roughDay!.cancelledPlans).toBe(true)
+  })
+
+  it('deleteRoughDay removes only roughDay (体調・ひとこと stay), or the row when nothing is left', async () => {
+    await saveRoughDay(date, { tagOn: 'anxiety' })
+    await patchDailyFields(date, { morningCondition: 2, highlight: ' ねてた ' })
+    await deleteRoughDay(date)
+    const page = (await getDailyPage(date))!
+    expect(page.roughDay).toBeUndefined()
+    expect(page.morningCondition).toBe(2)
+    expect(page.highlight).toBe('ねてた')
+    await saveRoughDay('2026-12-18', {})
+    await deleteRoughDay('2026-12-18')
+    expect(await getDailyPage('2026-12-18')).toBeUndefined()
+  })
+
+  it('counts a 不調日モード day for 「しばらく空きました」 even without a highlight', async () => {
+    await saveDailyPage('2026-12-10', { highlight: 'a' })
+    await saveRoughDay('2026-12-14', {})
+    expect(await getDaysSinceLastHighlight('2026-12-15')).toBe(1)
   })
 })

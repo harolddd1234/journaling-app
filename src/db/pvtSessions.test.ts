@@ -100,7 +100,7 @@ describe('pvtSessions', () => {
     await updateAppSettings({ pvtPromptEnabled: false })
     await dismissPvtPrompt('wake', false)
     const env = await buildExportEnvelope()
-    expect(env.schemaVersion).toBe(13)
+    expect(env.schemaVersion).toBe(14)
     expect(env.data.appSettings[0]).toMatchObject({
       sleepQualityAnchorsSince: SLEEP_QUALITY_ANCHORS_SINCE,
       sleepQualityAnchorsHiddenSince: SLEEP_QUALITY_ANCHORS_HIDDEN_SINCE,

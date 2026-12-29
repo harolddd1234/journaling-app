@@ -80,3 +80,20 @@ export function fillPvtSession<T>(row: T): T {
     updatedAt: '',
   }))
 }
+
+// 振り返り: written whole (put) or field by field when edited; this guards
+// odd rows (e.g. a partial row arriving from another device).
+export function fillRecoveryReview<T>(row: T): T {
+  return fill(row, () => ({
+    createdAt: '',
+    updatedAt: '',
+    onsetDate: null,
+    onsetTimeSlot: null,
+    signTags: [],
+    signs: null,
+    restActivities: null,
+    recoveryTriggers: null,
+    nextTime: null,
+    externalClues: null,
+  }))
+}

@@ -8,6 +8,9 @@ import { normalizeProgress, optionalText, PROGRESS_DONE } from '@/lib/readingNot
 import { clampSleepMinutes, isValidTime, validAwakenings, validSleepMinutes } from '@/lib/sleepDiary'
 import { isPvtSlot, PVT_PROTOCOL, pvtMaxStimuliOf, summarizeTrials } from '@/lib/pvt'
 import { isStoryTimeSlot } from '@/lib/storyEntry'
+import { checkRoughDay } from '@/lib/roughDay'
+import { answersFrom, hasAnyAnswer } from '@/lib/recoveryReview'
+import { spansOverlap } from '@/lib/roughPeriods'
 import {
   computeFreezes,
   dedupeWeekdays,
@@ -35,6 +38,7 @@ import type {
   PvtSummary,
   PvtTrial,
   ReadingNoteRecord,
+  RecoveryReviewRecord,
   ScheduleDayRecord,
   ScheduleItem,
   SchedulePatternRecord,
@@ -287,6 +291,7 @@ function validateDailyPage(
   i: number,
   story: StoryNormalizeStats,
   sleep: { sleepDropped: number },
+  rough: { repaired: number },
 ): DailyPageRecord {
   const o = reqObject(raw, `dailyPages[${i}]`)
   const date = reqNonEmptyString(o.date, `dailyPages[${i}].date`)
@@ -295,7 +300,9 @@ function validateDailyPage(
   story.dropped += normalized.stats.dropped
   story.demoted += normalized.stats.demoted
   story.reIssuedIds += normalized.stats.reIssuedIds
-  return applyCaffeineRules({
+  const roughDay = checkRoughDay(o.roughDay)
+  if (roughDay.repaired) rough.repaired++
+  const page: DailyPageRecord = applyCaffeineRules({
     date,
     highlight: optString(o.highlight, `dailyPages[${i}].highlight`),
     storyEntries: normalized.entries,
@@ -310,6 +317,9 @@ function validateDailyPage(
     ...sleepDiaryFields(o, sleep),
     updatedAt: optString(o.updatedAt, `dailyPages[${i}].updatedAt`, new Date().toISOString()),
   })
+  // Absent when not a 不調日モード day (never null; spec 2026-12-29).
+  if (roughDay.value) page.roughDay = roughDay.value
+  return page
 }
 
 // habitResults.id is a synthetic `${date}_${habitId}` key the app always
@@ -528,6 +538,57 @@ function validateReadingNotes(rows: Record<string, unknown>[], warnings: string[
   if (skipped > 0) warnings.push(`読書メモ ${skipped} 件を、タイトルかIDが不正なためスキップしました。`)
   if (duplicated > 0) warnings.push(`読書メモ ${duplicated} 件を、IDが重複していたためスキップしました。`)
   if (undated > 0) warnings.push(`読書メモ ${undated} 件は読了日がないため、「読了日不明」として取り込みます（年・月の集計には入りません）。`)
+  return out
+}
+
+// --- 振り返り (2026-12-29) ------------------------------------------------
+
+// Bad rows are skipped; a later row whose period overlaps an earlier one in
+// the file is skipped too (spec: 期間が重なる振り返りは作らせない). Overlaps
+// with this device's reviews are checked when applying (applyImport).
+function validateRecoveryReviews(rows: Record<string, unknown>[], warnings: string[]): RecoveryReviewRecord[] {
+  const out: RecoveryReviewRecord[] = []
+  const seen = new Set<string>()
+  let skipped = 0
+  let duplicated = 0
+  let overlapped = 0
+  let onsetDropped = 0
+  const now = new Date().toISOString()
+  for (const o of rows) {
+    const start = isPlainObject(o) ? optDate(o.periodStart) : undefined
+    const end = isPlainObject(o) ? optDate(o.periodEnd) : undefined
+    if (!isPlainObject(o) || typeof o.id !== 'string' || o.id.trim() === '' || !start || !end || start > end) {
+      skipped++
+      continue
+    }
+    if (seen.has(o.id)) {
+      duplicated++
+      continue
+    }
+    if (out.some((r) => spansOverlap({ start, end }, { start: r.periodStart, end: r.periodEnd }))) {
+      overlapped++
+      continue
+    }
+    const checked = answersFrom(o, end)
+    if (!hasAnyAnswer(checked.answers)) {
+      skipped++
+      continue
+    }
+    if (checked.onsetDropped) onsetDropped++
+    seen.add(o.id)
+    out.push({
+      id: o.id,
+      periodStart: start,
+      periodEnd: end,
+      createdAt: optStringOrUndefined(o.createdAt) ?? now,
+      updatedAt: optStringOrUndefined(o.updatedAt) ?? now,
+      ...checked.answers,
+    })
+  }
+  if (skipped > 0) warnings.push(`振り返り ${skipped} 件を、期間かIDが不正か中身が空のためスキップしました。`)
+  if (duplicated > 0) warnings.push(`振り返り ${duplicated} 件を、IDが重複していたためスキップしました。`)
+  if (overlapped > 0) warnings.push(`振り返り ${overlapped} 件を、ファイル内のほかの振り返りと期間が重なるためスキップしました。`)
+  if (onsetDropped > 0) warnings.push(`振り返り ${onsetDropped} 件の「始まり」の日付が期間の最終日より後だったため、空にして取り込みます。`)
   return out
 }
 
@@ -751,7 +812,11 @@ export function parseImportText(
 
   const story: StoryNormalizeStats = { dropped: 0, demoted: 0, reIssuedIds: 0 }
   const sleep = { sleepDropped: 0 }
-  const dailyPages = migrated.dailyPages.map((r, i) => validateDailyPage(r, i, story, sleep))
+  const rough = { repaired: 0 }
+  const dailyPages = migrated.dailyPages.map((r, i) => validateDailyPage(r, i, story, sleep, rough))
+  if (rough.repaired > 0) {
+    warnings.push(`不調日モードの記録 ${rough.repaired} 日分に不正な値があったため、その値を空にして取り込みます。`)
+  }
   if (sleep.sleepDropped > 0) {
     warnings.push(`睡眠日誌の値 ${sleep.sleepDropped} 件を、範囲外か形式が不正なため取り込みませんでした。`)
   }
@@ -774,6 +839,7 @@ export function parseImportText(
     ...validateSchedule(migrated, root.exportedAt, now, warnings),
     readingNotes: validateReadingNotes(migrated.readingNotes, warnings),
     pvtSessions: validatePvtSessions(migrated.pvtSessions, warnings),
+    recoveryReviews: validateRecoveryReviews(migrated.recoveryReviews, warnings),
   }
 
   const counts = Object.fromEntries(
@@ -802,6 +868,7 @@ export const DATE_FILTERABLE_TABLES = [
   'habitResults',
   'scheduleDays',
   'pvtSessions',
+  'recoveryReviews',
 ] as const satisfies readonly ExportTableName[]
 
 export function isDateFilterable(name: ExportTableName): boolean {
@@ -823,6 +890,7 @@ function dateKeysOf(data: ExportData): string[] {
     ...data.habitResults.map((r) => r.date),
     ...data.scheduleDays.map((d) => d.date),
     ...data.pvtSessions.map((s) => s.date),
+    ...data.recoveryReviews.flatMap((r) => [r.periodStart, r.periodEnd]),
   ]
 }
 
@@ -864,6 +932,10 @@ export function selectedRows(
     // Not date-keyed: all or nothing, regardless of the range.
     readingNotes: selection.readingNotes ? data.readingNotes : [],
     pvtSessions: selection.pvtSessions ? data.pvtSessions.filter((s) => inRange(s.date, range)) : [],
+    // A period: taken when it overlaps the range at all (spec 2026-12-29).
+    recoveryReviews: selection.recoveryReviews
+      ? data.recoveryReviews.filter((r) => !range || spansOverlap({ start: r.periodStart, end: r.periodEnd }, range))
+      : [],
   }
 }
 

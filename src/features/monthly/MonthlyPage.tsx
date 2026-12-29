@@ -24,6 +24,7 @@ interface MonthlyPageProps {
   onOpenSchedule: () => void
   onOpenReading: () => void
   onOpenPvt: () => void
+  onOpenReviews: () => void
   onOpenDaily: () => void
   onOpenDailyDate: (date: string) => void
   onOpenGoalDetail: (goalId: string) => void
@@ -37,6 +38,7 @@ export function MonthlyPage({
   onOpenSchedule,
   onOpenReading,
   onOpenPvt,
+  onOpenReviews,
   onOpenDaily,
   onOpenDailyDate,
   onOpenGoalDetail,
@@ -104,6 +106,10 @@ export function MonthlyPage({
               className="-m-2 p-2 text-neutral-400"
             >
               🕐
+            </button>
+            {/* 振り返りの一覧 (2026-12-29). No count badge (spec: 催促しない). */}
+            <button type="button" onClick={onOpenReviews} aria-label="振り返り" className="-m-2 p-2 text-neutral-400">
+              🌱
             </button>
             <button type="button" onClick={onOpenAppSettings} aria-label="設定" className="-m-2 p-2 text-neutral-400">
               ⚙

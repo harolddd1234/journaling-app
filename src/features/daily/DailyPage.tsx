@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent } from 'react'
+import { DailyRoughBlock } from '@/features/rough/DailyRoughBlock'
+import type { ReviewTarget } from '@/features/rough/RecoveryReviewPage'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '@/db/schema'
 import { getDailyPage, saveDailyPage } from '@/db/dailyPages'
@@ -58,6 +60,10 @@ interface DailyPageProps {
   date: string
   onChangeDate: (date: string) => void
   onOpenMonthly: () => void
+  // 不調日モードと振り返り (2026-12-29).
+  onOpenRough: () => void
+  onOpenReview: (target: ReviewTarget) => void
+  reviewSavedFlash: boolean
 }
 
 interface PageState {
@@ -108,7 +114,7 @@ function restorableDraft(date: string, entries: StoryEntry[]): StoryDraft | null
   return entry ? { ...stored, mode: 'edit' } : stored
 }
 
-export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps) {
+export function DailyPage({ date, onChangeDate, onOpenMonthly, onOpenRough, onOpenReview, reviewSavedFlash }: DailyPageProps) {
   const [loaded, setLoaded] = useState(false)
   const [highlight, setHighlight] = useState('')
   const [storyEntries, setStoryEntries] = useState<StoryEntry[]>([])
@@ -775,6 +781,14 @@ export function DailyPage({ date, onChangeDate, onOpenMonthly }: DailyPageProps)
           </button>
         </header>
       </div>
+
+      <DailyRoughBlock
+        key={date}
+        date={date}
+        onOpenRough={onOpenRough}
+        onOpenReview={onOpenReview}
+        savedFlash={reviewSavedFlash}
+      />
 
       {!loaded ? (
         <p className="text-sm text-neutral-500">読み込み中...</p>

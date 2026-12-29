@@ -32,6 +32,11 @@ import { PvtPromptBanner, PvtPromptModal } from '@/features/pvt/PvtPrompt'
 import { usePvtPrompt } from '@/features/pvt/usePvtPrompt'
 import { pvtMaxStimuliOf } from '@/lib/pvt'
 import { demoInitialMonthId, IS_DEMO } from '@/lib/demo'
+import { RoughDayPage } from '@/features/rough/RoughDayPage'
+import { RecoveryReviewPage, type ReviewTarget } from '@/features/rough/RecoveryReviewPage'
+import { RecoveryReviewListPage } from '@/features/rough/RecoveryReviewListPage'
+import { useRoughPeriods } from '@/hooks/useRoughPeriods'
+import { cardChunksFor } from '@/lib/roughPeriods'
 
 // ポートフォリオ用のデモ版 (2026-12-20): banner + 「このアプリについて」. Only in
 // the demo build; the bundler drops this (and its chunk) from production.
@@ -52,6 +57,9 @@ type View =
   | 'readingEdit'
   | 'pvt'
   | 'pvtList'
+  | 'rough'
+  | 'review'
+  | 'reviewList'
 
 interface GoalDetailTarget {
   monthId: string
@@ -85,6 +93,30 @@ function App() {
   // 反応時間テスト (2026-12-16): where its 戻る / 閉じる goes back to. 'daily'
   // is still used by the daily page's prompt banner.
   const [pvtReturn, setPvtReturn] = useState<'monthly' | 'daily'>('monthly')
+  // 不調日モードと振り返り (2026-12-29). The 不調日モード screen is for `date`.
+  // A review opened from a daily page goes back there (with 「保存しました」),
+  // one opened from the list goes back to the list.
+  const [reviewTarget, setReviewTarget] = useState<ReviewTarget | null>(null)
+  const [reviewReturn, setReviewReturn] = useState<'daily' | 'reviewList'>('daily')
+  const [reviewSavedFlash, setReviewSavedFlash] = useState(false)
+  const roughState = useRoughPeriods()
+  // While today's page shows the 振り返り card, 「しばらく空きました」 stays
+  // hidden: the card already says it (spec 2026-12-29, UI/UX review).
+  const reviewCardToday =
+    roughState !== undefined && cardChunksFor(roughState.today, roughState.periods, roughState.reviews).length > 0
+
+  useEffect(() => {
+    if (!reviewSavedFlash) return
+    const t = window.setTimeout(() => setReviewSavedFlash(false), 2000)
+    return () => window.clearTimeout(t)
+  }, [reviewSavedFlash])
+
+  function openReview(target: ReviewTarget, from: 'daily' | 'reviewList') {
+    setReviewTarget(target)
+    setReviewReturn(from)
+    window.scrollTo(0, 0)
+    setView('review')
+  }
 
   function openLogin(mode: 'start' | 'relogin') {
     setLoginMode(mode)
@@ -180,6 +212,7 @@ function App() {
       {view !== 'cloudLogin' && <SyncStoppedBanner onRelogin={() => openLogin('relogin')} />}
 
       <SoftReminderBanner
+        suppressed={reviewCardToday}
         onOpenDaily={() => {
           setDate(todayStr())
           setView('daily')
@@ -194,6 +227,10 @@ function App() {
           onOpenAppSettings={() => setView('appSettings')}
           onOpenSchedule={openSchedule}
           onOpenPvt={() => openPvt('monthly')}
+          onOpenReviews={() => {
+            window.scrollTo(0, 0)
+            setView('reviewList')
+          }}
           onOpenReading={() => {
             setReadingTab('list')
             setReadingScrollY(0)
@@ -223,6 +260,48 @@ function App() {
           date={date}
           onChangeDate={setDate}
           onOpenMonthly={() => setView('monthly')}
+          onOpenRough={() => {
+            window.scrollTo(0, 0)
+            setView('rough')
+          }}
+          onOpenReview={(target) => openReview(target, 'daily')}
+          reviewSavedFlash={reviewSavedFlash}
+        />
+      )}
+
+      {view === 'rough' && (
+        <RoughDayPage
+          key={date}
+          date={date}
+          onOpenDaily={() => {
+            window.scrollTo(0, 0)
+            setView('daily')
+          }}
+          onFinish={() => {
+            window.scrollTo(0, 0)
+            setView('monthly')
+          }}
+        />
+      )}
+
+      {view === 'review' && reviewTarget && (
+        <RecoveryReviewPage
+          key={reviewTarget.kind === 'edit' ? reviewTarget.id : `${reviewTarget.chunk.start}:${reviewTarget.chunk.end}`}
+          target={reviewTarget}
+          onBack={() => setView(reviewReturn)}
+          onSaved={() => {
+            setReviewSavedFlash(reviewReturn === 'daily')
+            window.scrollTo(0, 0)
+            setView(reviewReturn)
+          }}
+        />
+      )}
+
+      {view === 'reviewList' && (
+        <RecoveryReviewListPage
+          onBack={() => setView('monthly')}
+          onWrite={(chunk) => openReview({ kind: 'new', chunk }, 'reviewList')}
+          onOpen={(id) => openReview({ kind: 'edit', id }, 'reviewList')}
         />
       )}
 

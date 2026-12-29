@@ -35,7 +35,7 @@ function habitHasContent(h: HabitRecord): boolean {
  */
 export async function summarizeLocalRecords(): Promise<LocalRecordsSummary> {
   return db.transaction('r', exportTables(), async () => {
-    const [dailyCount, lastDaily, monthly, results, patterns, days, readingNotes, pvtSessions, habits, settingsRow] =
+    const [dailyCount, lastDaily, monthly, results, patterns, days, readingNotes, pvtSessions, reviews, habits, settingsRow] =
       await Promise.all([
         db.dailyPages.count(),
         db.dailyPages.orderBy('date').last(),
@@ -45,6 +45,7 @@ export async function summarizeLocalRecords(): Promise<LocalRecordsSummary> {
         db.scheduleDays.count(),
         db.readingNotes.count(),
         db.pvtSessions.count(),
+        db.recoveryReviews.count(),
         db.habits.toArray(),
         db.appSettings.get('app'),
       ])
@@ -66,6 +67,7 @@ export async function summarizeLocalRecords(): Promise<LocalRecordsSummary> {
       days > 0 ||
       readingNotes > 0 ||
       pvtSessions > 0 ||
+      reviews > 0 ||
       habits.some(habitHasContent) ||
       settingsChanged
     return {

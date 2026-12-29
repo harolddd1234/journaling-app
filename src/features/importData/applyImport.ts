@@ -1,7 +1,8 @@
 import { db } from '@/db/schema'
 import { exportTables, saveBackup } from '@/db/export'
 import { freezePastDaysInTx } from '@/db/schedule'
-import type { ScheduleDayRecord, SchedulePatternRecord } from '@/db/types'
+import type { RecoveryReviewRecord, ScheduleDayRecord, SchedulePatternRecord } from '@/db/types'
+import { spansOverlap } from '@/lib/roughPeriods'
 import { scheduleToday } from '@/lib/schedule'
 import type { ExportData, ExportTableName } from '@/db/export'
 import {
@@ -15,6 +16,8 @@ export interface TableDiff {
   create: number
   update: number
   total: number
+  /** Rows left out (振り返り whose period overlaps another one on this device). */
+  skipped?: number
 }
 
 export type ImportDiff = Record<ExportTableName, TableDiff>
@@ -26,8 +29,30 @@ function diffFor(fileKeys: (string | number)[], existing: (string | number)[]): 
   return { create: fileKeys.length - update, update, total: fileKeys.length }
 }
 
+/**
+ * 振り返り (spec 2026-12-29「インポート」): a file review overlapping a review
+ * that stays on this device (any id the file doesn't overwrite) is left out.
+ * Same id = overwrite, so it never blocks itself.
+ */
+export function reviewsToImport(
+  imported: readonly RecoveryReviewRecord[],
+  local: readonly RecoveryReviewRecord[],
+): { kept: RecoveryReviewRecord[]; skipped: number } {
+  const importedIds = new Set(imported.map((r) => r.id))
+  const staying = local.filter((r) => !importedIds.has(r.id))
+  const kept = imported.filter(
+    (r) => !staying.some((l) => spansOverlap({ start: r.periodStart, end: r.periodEnd }, { start: l.periodStart, end: l.periodEnd })),
+  )
+  return { kept, skipped: imported.length - kept.length }
+}
+
 // rows must already be narrowed to the selected tables and range-filtered.
+// The 振り返り rows are narrowed further here (reviewsToImport); `rows` is
+// updated in place so the write uses exactly what was counted.
 async function computeDiff(rows: ExportData): Promise<ImportDiff> {
+  const local = await db.recoveryReviews.toArray()
+  const { kept, skipped } = reviewsToImport(rows.recoveryReviews, local)
+  rows.recoveryReviews = kept
   const [hk, mk, dk, rk, ak, pk, sk, nk, vk] = await Promise.all([
     db.habits.toCollection().primaryKeys(),
     db.monthlyPages.toCollection().primaryKeys(),
@@ -49,6 +74,13 @@ async function computeDiff(rows: ExportData): Promise<ImportDiff> {
     scheduleDays: diffFor(rows.scheduleDays.map((r) => r.date), sk),
     readingNotes: diffFor(rows.readingNotes.map((r) => r.id), nk),
     pvtSessions: diffFor(rows.pvtSessions.map((r) => r.id), vk),
+    recoveryReviews: {
+      ...diffFor(
+        kept.map((r) => r.id),
+        local.map((r) => r.id),
+      ),
+      skipped,
+    },
   }
 }
 
@@ -63,6 +95,7 @@ async function putAll(rows: ExportData, today: string): Promise<void> {
   // Whole rows, like the other tables: the file's content replaces the row.
   if (rows.readingNotes.length) await db.readingNotes.bulkPut(rows.readingNotes)
   if (rows.pvtSessions.length) await db.pvtSessions.bulkPut(rows.pvtSessions)
+  if (rows.recoveryReviews.length) await db.recoveryReviews.bulkPut(rows.recoveryReviews)
 }
 
 // Importing patterns changes what un-frozen past days would resolve to, so

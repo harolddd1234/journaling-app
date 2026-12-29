@@ -10,12 +10,21 @@ import type {
   MonthlyPageRecord,
   PvtSessionRecord,
   ReadingNoteRecord,
+  RecoveryReviewRecord,
   ScheduleDayRecord,
   SchedulePatternRecord,
 } from './types'
 import { HABIT_LIMIT_DEFAULT, IMPROVEMENT_METRICS_LIMIT_DEFAULT } from '@/lib/constants'
 import { dbNameFor, IS_DEMO, PRODUCTION_DB_NAME } from '@/lib/demo'
-import { fillAppSettings, fillDailyPage, fillMonthlyPage, fillPvtSession, fillReadingNote, fillScheduleDay } from './readDefaults'
+import {
+  fillAppSettings,
+  fillDailyPage,
+  fillMonthlyPage,
+  fillPvtSession,
+  fillReadingNote,
+  fillRecoveryReview,
+  fillScheduleDay,
+} from './readDefaults'
 
 // Public Dexie Cloud DB URL. Unset (as in stage ② of the rollout, and in
 // tests) means no sync and no network access at all.
@@ -31,6 +40,7 @@ export class JournalDB extends Dexie {
   scheduleDays!: Table<ScheduleDayRecord, string>
   readingNotes!: Table<ReadingNoteRecord, string>
   pvtSessions!: Table<PvtSessionRecord, string>
+  recoveryReviews!: Table<RecoveryReviewRecord, string>
   _importSnapshots!: Table<ImportSnapshotRecord, number>
 
   // The name is injectable only so the upgrade test can use its own database.
@@ -254,6 +264,12 @@ export class JournalDB extends Dexie {
     this.version(13).stores({
       pvtSessions: 'id, date, startedAt',
     })
+    // 不調日モードと振り返り (2026-12-29): another synced table, nothing else
+    // (no .upgrade()). roughDay is an optional daily-page field (no index).
+    // periodStart: the list order.
+    this.version(14).stores({
+      recoveryReviews: 'id, periodStart',
+    })
     // Field-level saves (upsert) can leave a row with only some fields; fill
     // the rest on read (see readDefaults.ts). Hooks are not a schema change.
     this.dailyPages.hook('reading', fillDailyPage)
@@ -262,6 +278,7 @@ export class JournalDB extends Dexie {
     this.appSettings.hook('reading', fillAppSettings)
     this.readingNotes.hook('reading', fillReadingNote)
     this.pvtSessions.hook('reading', fillPvtSession)
+    this.recoveryReviews.hook('reading', fillRecoveryReview)
   }
 }
 

@@ -108,11 +108,52 @@ export interface StoryEntry {
   structured?: StoryStructured
 }
 
+// --- 不調日モード・振り返り (2026-12-29) -----------------------------------
+// Rough-band values are fixed strings read by the external weekly analysis;
+// labels live in lib/roughDay.ts. Changing a band later means adding a value.
+export type RoughBedBand = '-23' | '0' | '1' | '2+' | 'unknown'
+export type RoughWakeBand = '-7' | '8' | '9-10' | '11+' | 'unknown'
+export type RoughTag = 'headache' | 'sleepiness' | 'fatigue' | 'low_mood' | 'anxiety' | 'drank_too_much' | 'poor_sleep'
+export type SignTag = RoughTag | 'overslept' | 'want_cancel' | 'avoid_people'
+
+// Present only on days recorded in 不調日モード (absent otherwise, never null).
+// 体調 and ひとこと go to the existing morningCondition/highlight.
+export interface RoughDay {
+  // First save in 不調日モード, ISO 8601 with the device offset (like PVT).
+  enteredAt: string
+  // First saved after the page date (device calendar, 0:00 boundary). Never changed later.
+  enteredLate: boolean
+  bedBand: RoughBedBand | null
+  wakeBand: RoughWakeBand | null
+  // Table order, no duplicates.
+  tags: RoughTag[]
+  cancelledPlans: true | null
+}
+
 export interface DailyPageRecord extends HealthLogFields {
   date: string
   highlight: string
   storyEntries: StoryEntry[]
+  roughDay?: RoughDay
   updatedAt: string
+}
+
+export interface RecoveryReviewRecord {
+  id: string
+  periodStart: string
+  periodEnd: string
+  // UTC ISO 8601, like the other updatedAt fields.
+  createdAt: string
+  updatedAt: string
+  // null = わからない / not entered. Never after periodEnd.
+  onsetDate: string | null
+  onsetTimeSlot: StoryTimeSlot | null
+  signTags: SignTag[]
+  signs: string | null
+  restActivities: string | null
+  recoveryTriggers: string | null
+  nextTime: string | null
+  externalClues: string | null
 }
 
 export type HabitResultStatus = 'ATTACK' | 'DEFENSE'

@@ -22,3 +22,9 @@ export const SLEEP_QUALITY_ANCHORS_SINCE = '2026-12-16'
 // 見直し」). Same handling as above: exported as sleepQualityAnchorsHiddenSince.
 // Set to the release date.
 export const SLEEP_QUALITY_ANCHORS_HIDDEN_SINCE = '2026-12-16'
+
+// 不調日モードと振り返り (spec 更新履歴 2026-12-29): the day the feature
+// shipped. Runs of page-less days only count as a 不調期間 from this day on
+// (periods with a 不調日モード day count whatever the date). A code constant,
+// like SLEEP_QUALITY_ANCHORS_SINCE, so devices and imports can never disagree.
+export const RECOVERY_GAP_SINCE = '2026-12-29'
